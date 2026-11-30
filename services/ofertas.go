@@ -231,7 +231,16 @@ func (s *Ofertas) Listar(ctx context.Context, f models.FiltrosOferta) (models.Pa
 	total := len(items)
 	desde := min((pagina-1)*tamanoPag, total)
 	hasta := min(desde+tamanoPag, total)
-	return models.NuevaPagina(items[desde:hasta], pagina, tamanoPag, total, hasta < total), nil
+	pagItems := items[desde:hasta]
+
+	for i := range pagItems {
+		id, _ := strconv.Atoi(pagItems[i].ID)
+		if foto, err := s.fotoPrincipalDe(ctx, id); err == nil {
+			pagItems[i].ImagenURL = foto
+		}
+	}
+
+	return models.NuevaPagina(pagItems, pagina, tamanoPag, total, hasta < total), nil
 }
 
 // maxOfertasListado acota la lectura del buscador. Con mas ofertas vigentes
@@ -292,6 +301,9 @@ func (s *Ofertas) Destacadas(ctx context.Context, limite int) ([]models.Oferta, 
 	items := make([]models.Oferta, 0, len(filas))
 	for _, fila := range filas {
 		if of, err := s.aDominio(ctx, fila); err == nil {
+			if foto, err := s.fotoPrincipalDe(ctx, fila.Id); err == nil {
+				of.ImagenURL = foto
+			}
 			items = append(items, of)
 		}
 	}
