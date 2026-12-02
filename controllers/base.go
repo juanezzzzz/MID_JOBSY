@@ -57,6 +57,7 @@ type Servicios struct {
 	Suscripciones    *services.Suscripciones
 	Soporte          *services.Soporte
 	Admin            *services.Admin
+	Auditoria        *services.Auditoria
 }
 
 var svc *Servicios

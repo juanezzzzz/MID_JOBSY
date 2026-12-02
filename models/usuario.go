@@ -58,6 +58,10 @@ type PeticionRegistro struct {
 	Modalidades     []Modalidad `json:"modalidades,omitempty"`
 	Experiencia     string      `json:"experiencia,omitempty"`
 	Especialidades  []string    `json:"especialidades,omitempty"`
+
+	// Documentos que acepto con las casillas del registro; se guardan en la
+	// bitacora como prueba del consentimiento.
+	Aceptaciones []AceptacionLegal `json:"aceptaciones"`
 }
 
 // DocumentoUsuario es un documento subido para verificar la identidad.
