@@ -327,3 +327,94 @@ func (s *PerfilRegistro) especialidades(ctx context.Context, idPerfil int, elegi
 	}
 	return errors.Join(errs...)
 }
+
+// FijarDocumento guarda el documento del usuario desde su perfil. Si el numero
+// ya es suyo no hace nada (el asistente se puede repetir); si es de otra
+// cuenta responde conflicto.
+func (s *PerfilRegistro) FijarDocumento(ctx context.Context, idUsuario int, nacionalidad, numero string) error {
+	var filas []struct {
+		IdUsuarios *refAnidada `json:"IdUsuarios"`
+	}
+	o := &OpcionesUpstream{Query: map[string][]string{}}
+	o.Query.Set("query", QueryBeego(map[string]string{"NumeroDocumento": strings.TrimSpace(numero)}))
+	o.Query.Set("limit", "1")
+	if err := s.core.Get(ctx, "documentos_identidad", o, &filas); err != nil {
+		return err
+	}
+	if len(filas) > 0 {
+		if filas[0].IdUsuarios != nil && filas[0].IdUsuarios.Id == idUsuario {
+			return nil
+		}
+		return models.Conflicto("Ya existe una cuenta con ese numero de documento.").ConCampo("documento", "Ya registrado.")
+	}
+	return s.documento(ctx, idUsuario, models.PeticionRegistro{Nacionalidad: nacionalidad, Documento: numero})
+}
+
+// ActualizarEmpleo aplica al perfil de empleo lo que el asistente pide despues
+// de crear la cuenta (experiencia, modalidad, distancia, barrio). Si el
+// empleado aun no tiene perfil se crea; un empleador no tiene y no se toca.
+func (s *PerfilRegistro) ActualizarEmpleo(ctx context.Context, idUsuario int, rol models.Rol, p models.PeticionRegistro) error {
+	idPerfil, err := s.idPerfilEmpleo(ctx, idUsuario)
+	if err != nil {
+		return err
+	}
+	if idPerfil == 0 {
+		if rol != models.RolEmpleado {
+			return nil
+		}
+		return s.perfilEmpleo(ctx, idUsuario, p)
+	}
+	cambios := map[string]any{}
+	if strings.TrimSpace(p.Experiencia) != "" {
+		nivel, anios := nivelExperiencia(p.Experiencia)
+		idNivel, err := idPorNombre(ctx, s.catalogo, "niveles_experiencia", nivel)
+		if err != nil {
+			return err
+		}
+		cambios["IdNivelExperiencia"] = idNivel
+		cambios["AniosExperiencia"] = anios
+		cambios["Bio"] = strings.TrimSpace(p.Experiencia)
+	}
+	if len(p.Modalidades) > 0 {
+		idModalidad, err := s.idModalidad(ctx, p.Modalidades)
+		if err != nil {
+			return err
+		}
+		cambios["IdModalidadTrabajo"] = idModalidad
+	}
+	if p.DistanciaKm > 0 {
+		cambios["DistanciaMaxKm"] = int(p.DistanciaKm)
+	}
+	if b := strings.TrimSpace(p.Barrio); b != "" {
+		cambios["BarrioZona"] = b
+	}
+	if len(cambios) == 0 {
+		return nil
+	}
+	return s.empleo.Fijar(ctx, "perfiles_empleado/"+strconv.Itoa(idPerfil), cambios)
+}
+
+// empleoDesdeCambios lee del PUT de perfil (JSON suelto) los campos del perfil
+// de empleo. Devuelve false si no viene ninguno.
+func empleoDesdeCambios(cambios map[string]any) (models.PeticionRegistro, bool) {
+	var p models.PeticionRegistro
+	hay := false
+	if v, ok := cambios["experiencia"].(string); ok {
+		p.Experiencia, hay = v, true
+	}
+	if v, ok := cambios["barrio"].(string); ok {
+		p.Barrio, hay = v, true
+	}
+	if v, ok := cambios["distanciaKm"].(float64); ok {
+		p.DistanciaKm, hay = v, true
+	}
+	if lista, ok := cambios["modalidades"].([]any); ok {
+		hay = true
+		for _, m := range lista {
+			if s, ok := m.(string); ok {
+				p.Modalidades = append(p.Modalidades, models.Modalidad(s))
+			}
+		}
+	}
+	return p, hay
+}

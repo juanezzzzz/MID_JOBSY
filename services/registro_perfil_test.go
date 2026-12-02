@@ -44,3 +44,17 @@ func TestValidarFechaNacimiento(t *testing.T) {
 		}
 	}
 }
+
+func TestEmpleoDesdeCambios(t *testing.T) {
+	if _, hay := empleoDesdeCambios(map[string]any{"nombre": "Ana"}); hay {
+		t.Error("sin campos de empleo deberia devolver false")
+	}
+	p, hay := empleoDesdeCambios(map[string]any{
+		"experiencia": "3 anos", "barrio": "Centro", "distanciaKm": float64(7),
+		"modalidades": []any{"por_horas", 5},
+	})
+	if !hay || p.Experiencia != "3 anos" || p.Barrio != "Centro" || p.DistanciaKm != 7 ||
+		len(p.Modalidades) != 1 || p.Modalidades[0] != "por_horas" {
+		t.Errorf("empleoDesdeCambios = %+v, %v", p, hay)
+	}
+}

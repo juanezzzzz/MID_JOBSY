@@ -690,6 +690,69 @@ func (c *Cuentas) ActualizarPerfil(ctx context.Context, idUsuario string, cambio
 	if err := ValidarTexto("descripcion", "La descripcion", texto("descripcion", ""), 0, 1000); err != nil {
 		return nil, err
 	}
+	// Campos del asistente de registro, que ahora se completa con la cuenta ya
+	// creada. Se valida todo antes de escribir nada.
+	fila := map[string]any{
+		"Nombre":       texto("nombre", actual.Nombre),
+		"Apellido":     texto("apellido", actual.Apellido),
+		"Telefono":     texto("telefono", actual.Telefono),
+		"Ciudad":       texto("ciudad", actual.Ciudad),
+		"Nacionalidad": texto("nacionalidad", actual.Nacionalidad),
+		"FotoUrl":      texto("fotoUrl", actual.FotoUrl),
+	}
+	if viene("fechaNacimiento") {
+		f, err := ValidarFechaNacimiento(texto("fechaNacimiento", ""))
+		if err != nil {
+			return nil, err
+		}
+		fila["FechaNacimiento"] = f
+	}
+	documento := texto("documento", "")
+	if documento != "" {
+		n := normalizar(fila["Nacionalidad"].(string))
+		if err := ValidarDocumento("documento", documento, n == "" || n == "colombiana"); err != nil {
+			return nil, err
+		}
+	}
+	empleo, hayEmpleo := empleoDesdeCambios(cambios)
+	if hayEmpleo {
+		errs := []error{
+			ValidarTexto("barrio", "El barrio", empleo.Barrio, 0, 100),
+			ValidarTexto("experiencia", "La experiencia", empleo.Experiencia, 0, 1000),
+		}
+		if empleo.DistanciaKm != 0 {
+			errs = append(errs, ValidarRango("distanciaKm", "La distancia", empleo.DistanciaKm, 1, DistanciaMax))
+		}
+		for _, err := range errs {
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	if c.perfil != nil {
+		if g := texto("genero", ""); g != "" {
+			id, err := c.perfil.IDGenero(ctx, g)
+			if err != nil {
+				return nil, err
+			}
+			fila["IdGenero"] = id
+		}
+		if documento != "" {
+			if err := c.perfil.FijarDocumento(ctx, id, fila["Nacionalidad"].(string), documento); err != nil {
+				return nil, err
+			}
+		}
+		if hayEmpleo {
+			rol := models.RolEmpleado
+			if actual.IdRolesUsuarios != nil {
+				rol = rolDesdeBase(actual.IdRolesUsuarios.Nombre)
+			}
+			if err := c.perfil.ActualizarEmpleo(ctx, id, rol, empleo); err != nil {
+				return nil, err
+			}
+		}
+	}
+
 	// La descripcion vive en el perfil de empleo, no en el usuario.
 	if viene("descripcion") && c.perfil != nil {
 		if err := c.perfil.ActualizarBio(ctx, id, texto("descripcion", "")); err != nil {
@@ -710,14 +773,7 @@ func (c *Cuentas) ActualizarPerfil(ctx context.Context, idUsuario string, cambio
 
 	// El correo no se cambia desde aqui: es la identidad de acceso y
 	// cambiarlo sin verificacion permitiria secuestrar la cuenta.
-	if err := c.core.Fijar(ctx, "usuarios/"+strconv.Itoa(id), map[string]any{
-		"Nombre":       texto("nombre", actual.Nombre),
-		"Apellido":     texto("apellido", actual.Apellido),
-		"Telefono":     texto("telefono", actual.Telefono),
-		"Ciudad":       texto("ciudad", actual.Ciudad),
-		"Nacionalidad": texto("nacionalidad", actual.Nacionalidad),
-		"FotoUrl":      texto("fotoUrl", actual.FotoUrl),
-	}); err != nil {
+	if err := c.core.Fijar(ctx, "usuarios/"+strconv.Itoa(id), fila); err != nil {
 		return nil, err
 	}
 
