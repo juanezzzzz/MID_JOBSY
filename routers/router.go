@@ -33,6 +33,7 @@ func init() {
 	beego.Router("/api/usuarios/login/google", &controllers.CuentasController{}, "get:ConfigGoogle;post:LoginGoogle")
 	beego.Router("/api/usuarios/registro", &controllers.CuentasController{}, "post:Registro")
 	beego.Router("/api/usuarios/recuperar", &controllers.CuentasController{}, "post:Recuperar")
+	beego.Router("/api/usuarios/restablecer", &controllers.CuentasController{}, "post:Restablecer")
 
 	// El buscador de empleados y el de ofertas no exigen sesion en el front.
 	// Las rutas literales ganan a las de parametro: /destacados no es un :id.

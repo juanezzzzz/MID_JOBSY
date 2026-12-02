@@ -46,6 +46,13 @@ type Config struct {
 	// GoogleClientID es el OAuth Client ID web; vacio apaga el login con Google.
 	GoogleClientID string
 
+	// SMTP para los correos (recuperacion de contrasena). Host vacio: en dev
+	// el correo va al log, en prod no se envia.
+	SMTPHost, SMTPPuerto, SMTPUsuario, SMTPClave, SMTPRemitente string
+
+	// URLFront es el origen del front, para los enlaces de los correos.
+	URLFront string
+
 	TimeoutUpstream time.Duration
 
 	// DirArchivos es donde se guardan las subidas; URLPublica es el origen
@@ -74,6 +81,12 @@ func CargarConfig() (*Config, error) {
 		URLPublica:         conf("url_publica", "http://localhost:9090"),
 		SecretoPasarela:    conf("secreto_pasarela", ""),
 		GoogleClientID:     conf("google_client_id", ""),
+		SMTPHost:           conf("smtp_host", ""),
+		SMTPPuerto:         conf("smtp_puerto", "587"),
+		SMTPUsuario:        conf("smtp_usuario", ""),
+		SMTPClave:          conf("smtp_clave", ""),
+		SMTPRemitente:      conf("smtp_remitente", "no-responder@jobsy.local"),
+		URLFront:           strings.TrimRight(conf("url_front", "http://localhost:4200"), "/"),
 
 		Core:          ConfigUpstream{"core", conf("url_core", "http://localhost:8081")},
 		Usuarios:      ConfigUpstream{"usuarios", conf("url_usuarios", "http://localhost:8082")},
