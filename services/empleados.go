@@ -100,6 +100,7 @@ type refAnidada struct {
 }
 
 type filaPerfilEspecialidad struct {
+	Id                 int        `json:"Id"`
 	IdPerfilesEmpleado refAnidada `json:"IdPerfilesEmpleado"`
 	IdEspecialidades   refAnidada `json:"IdEspecialidades"`
 }

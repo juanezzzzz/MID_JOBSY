@@ -212,6 +212,78 @@ func (s *PerfilRegistro) perfilEmpleo(ctx context.Context, idUsuario int, p mode
 	return s.especialidades(ctx, perfil.Id, p.Especialidades)
 }
 
+// ActualizarBio cambia la descripcion publica del empleado. Quien no tiene
+// perfil de empleo (un empleador) no tiene descripcion: no se hace nada.
+func (s *PerfilRegistro) ActualizarBio(ctx context.Context, idUsuario int, bio string) error {
+	idPerfil, err := s.idPerfilEmpleo(ctx, idUsuario)
+	if err != nil || idPerfil == 0 {
+		return err
+	}
+	_, err = s.empleo.Parchear(ctx, "perfiles_empleado/"+strconv.Itoa(idPerfil), func(f map[string]any) error {
+		f["Bio"] = bio
+		return nil
+	})
+	return err
+}
+
+// idPerfilEmpleo devuelve el id del perfil de empleo del usuario, o 0 si no tiene.
+func (s *PerfilRegistro) idPerfilEmpleo(ctx context.Context, idUsuario int) (int, error) {
+	var filas []filaPerfil
+	o := &OpcionesUpstream{Query: map[string][]string{}}
+	o.Query.Set("query", QueryBeego(map[string]string{"IdUsuarios": strconv.Itoa(idUsuario)}))
+	o.Query.Set("limit", "1")
+	if err := s.empleo.Get(ctx, "perfiles_empleado", o, &filas); err != nil || len(filas) == 0 {
+		return 0, err
+	}
+	return filas[0].Id, nil
+}
+
+// FijarEspecialidades deja enlazadas exactamente las elegidas: borra las que
+// sobran y crea las que faltan. Los nombres se validan antes de tocar nada.
+func (s *PerfilRegistro) FijarEspecialidades(ctx context.Context, idUsuario int, elegidas []string) error {
+	idPerfil, err := s.idPerfilEmpleo(ctx, idUsuario)
+	if err != nil || idPerfil == 0 {
+		return err
+	}
+	var catalogo []filaNombre
+	if err := s.empleo.Get(ctx, "especialidades", sinLimite(), &catalogo); err != nil {
+		return err
+	}
+	quiero := map[int]bool{}
+	for _, e := range elegidas {
+		id := idEspecialidad(catalogo, e)
+		if id == 0 {
+			return models.Validacion(fmt.Sprintf("La especialidad %q no existe.", e))
+		}
+		quiero[id] = true
+	}
+
+	var enlaces []filaPerfilEspecialidad
+	o := &OpcionesUpstream{Query: map[string][]string{}}
+	o.Query.Set("query", QueryBeego(map[string]string{"IdPerfilesEmpleado": strconv.Itoa(idPerfil)}))
+	o.Query.Set("limit", "100")
+	if err := s.empleo.Get(ctx, "tr_perfil_especialidades", o, &enlaces); err != nil {
+		return err
+	}
+	var errs []error
+	for _, e := range enlaces {
+		if quiero[e.IdEspecialidades.Id] {
+			delete(quiero, e.IdEspecialidades.Id) // ya enlazada
+			continue
+		}
+		errs = append(errs, s.empleo.Delete(ctx, "tr_perfil_especialidades/"+strconv.Itoa(e.Id)))
+	}
+	for id := range quiero {
+		var enlace map[string]any
+		errs = append(errs, s.empleo.Post(ctx, "tr_perfil_especialidades", map[string]any{
+			"IdPerfilesEmpleado": map[string]any{"Id": idPerfil},
+			"IdEspecialidades":   map[string]any{"Id": id},
+			"Activo":             true,
+		}, &enlace))
+	}
+	return errors.Join(errs...)
+}
+
 // idEspecialidad busca una especialidad del catalogo por el nombre que usa el
 // front: igual sin tildes ni mayusculas, o como comienzo del nombre de la base
 // ("Cocina" -> "Cocina y alimentacion"). Devuelve 0 si no existe.
