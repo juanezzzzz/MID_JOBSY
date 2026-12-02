@@ -20,6 +20,7 @@ func init() {
 	beego.InsertFilterChain("*", controllers.ConPeticionID)
 	beego.InsertFilterChain("*", controllers.Registrar)
 	beego.InsertFilterChain("*", controllers.CORS)
+	beego.InsertFilterChain("*", controllers.Auditar)
 	beego.InsertFilterChain("*", controllers.LimitarPeticiones(240, 120))
 
 	beego.BConfig.RecoverFunc = controllers.Recuperar
@@ -108,6 +109,8 @@ func init() {
 	beego.Router("/api/suscripciones/mi-suscripcion", &controllers.SuscripcionesController{}, "get:MiSuscripcion")
 	beego.Router("/api/suscripciones/suscribir", &controllers.SuscripcionesController{}, "post:Suscribir")
 
+	beego.Router("/api/legal/aceptaciones", &controllers.LegalController{}, "post:Aceptar")
+
 	beego.Router("/api/soporte/reportes", &controllers.SoporteController{}, "get:MisReportes;post:CrearReporte")
 	beego.Router("/api/soporte/reportes/:id/mensajes", &controllers.SoporteController{}, "get:MensajesReporte;post:ResponderReporte")
 
@@ -123,6 +126,7 @@ func init() {
 	beego.Router("/api/tienda/admin/categorias", &controllers.AdminTiendaController{}, "post:CrearCategoria")
 	beego.Router("/api/tienda/admin/categorias/:id", &controllers.AdminTiendaController{}, "put:RenombrarCategoria;delete:BorrarCategoria")
 
+	beego.Router("/api/admin/auditoria", &controllers.AdminAuditoriaController{}, "get:Listar")
 	beego.Router("/api/soporte/admin/reportes", &controllers.AdminSoporteController{}, "get:Reportes")
 	beego.Router("/api/soporte/admin/reportes/:id", &controllers.AdminSoporteController{}, "delete:Retirar")
 	beego.Router("/api/soporte/admin/reportes/:id/mensajes", &controllers.AdminSoporteController{}, "get:Mensajes;post:ResponderComoSoporte")

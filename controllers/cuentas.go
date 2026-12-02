@@ -1,6 +1,7 @@
 package controllers
 
 import (
+	"log/slog"
 	"net/http"
 
 	"api_MID/models"
@@ -20,11 +21,14 @@ func (c *CuentasController) Login() {
 		c.Fallo(err)
 		return
 	}
+	// El correo intentado queda en la bitacora, tambien si falla.
+	c.Ctx.Input.SetData(datoAuditDetalle, detalleJSON(map[string]string{"email": p.Usuario}))
 	res, err := svc.Cuentas.Login(c.Contexto(), p)
 	if err != nil {
 		c.Fallo(err)
 		return
 	}
+	c.Ctx.Input.SetData(datoAuditUsuario, res.Usuario.ID)
 	c.Responder(http.StatusOK, res)
 }
 
@@ -43,6 +47,7 @@ func (c *CuentasController) LoginGoogle() {
 		c.Fallo(err)
 		return
 	}
+	c.Ctx.Input.SetData(datoAuditUsuario, res.Usuario.ID)
 	c.Responder(http.StatusOK, res)
 }
 
@@ -60,10 +65,27 @@ func (c *CuentasController) Registro() {
 		c.Fallo(err)
 		return
 	}
+	// Sin las dos casillas obligatorias no hay cuenta.
+	detalle, err := services.ValidarAceptaciones(p.Aceptaciones, "terminos_usuarios", "tratamiento_datos")
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
 	u, err := svc.Cuentas.Registrar(c.Contexto(), p)
 	if err != nil {
 		c.Fallo(err)
 		return
+	}
+	c.Ctx.Input.SetData(datoAuditUsuario, u.ID)
+	c.Ctx.Input.SetData(datoAuditDetalle, detalleJSON(map[string]string{"email": p.Email}))
+
+	// La cuenta ya existe: si la prueba no se puede guardar no se deshace el
+	// registro, pero el evento completo queda en el log del proceso.
+	e := eventoDesde(c.Ctx, services.AccionAceptacionLegal)
+	e.Estado = http.StatusCreated
+	e.Detalle = detalle
+	if err := svc.Auditoria.Guardar(c.Contexto(), e); err != nil {
+		slog.Error("no se pudo guardar la aceptacion del registro", "error", err, "evento", e)
 	}
 	c.Responder(http.StatusCreated, u)
 }
