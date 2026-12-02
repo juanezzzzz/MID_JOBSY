@@ -687,6 +687,26 @@ func (c *Cuentas) ActualizarPerfil(ctx context.Context, idUsuario string, cambio
 	if err := ValidarTexto("nacionalidad", "La nacionalidad", texto("nacionalidad", ""), 0, 60); err != nil {
 		return nil, err
 	}
+	if err := ValidarTexto("descripcion", "La descripcion", texto("descripcion", ""), 0, 1000); err != nil {
+		return nil, err
+	}
+	// La descripcion vive en el perfil de empleo, no en el usuario.
+	if viene("descripcion") && c.perfil != nil {
+		if err := c.perfil.ActualizarBio(ctx, id, texto("descripcion", "")); err != nil {
+			return nil, err
+		}
+	}
+	if lista, ok := cambios["especialidades"].([]any); ok && c.perfil != nil {
+		nombres := make([]string, 0, len(lista))
+		for _, v := range lista {
+			if s, ok := v.(string); ok {
+				nombres = append(nombres, s)
+			}
+		}
+		if err := c.perfil.FijarEspecialidades(ctx, id, nombres); err != nil {
+			return nil, err
+		}
+	}
 
 	// El correo no se cambia desde aqui: es la identidad de acceso y
 	// cambiarlo sin verificacion permitiria secuestrar la cuenta.
