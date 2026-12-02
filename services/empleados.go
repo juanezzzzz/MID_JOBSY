@@ -160,7 +160,6 @@ func (s *Empleados) PorID(ctx context.Context, idUsuario string) (*models.Emplea
 		Nombre:         strings.TrimSpace(usuario.Nombre + " " + usuario.Apellido),
 		FotoURL:        usuario.FotoUrl,
 		Ciudad:         usuario.Ciudad,
-		Disponible:     usuario.Disponible,
 		Especialidades: []string{},
 	}
 
@@ -174,6 +173,9 @@ func (s *Empleados) PorID(ctx context.Context, idUsuario string) (*models.Emplea
 		emp.Verificado = p.Verificado
 		emp.Experiencia = textoExperiencia(p.AniosExperiencia)
 		emp.TarifaHora = p.TarifaHora
+
+		horario, _ := s.conHorario(ctx, map[string]string{"IdPerfilesEmpleado": strconv.Itoa(p.Id)})
+		emp.Disponible = usuario.Disponible && horario[p.Id]
 
 		esp, err := s.especialidadesDe(ctx, p.Id)
 		if err != nil {
@@ -282,6 +284,10 @@ func (s *Empleados) Listar(ctx context.Context, busqueda string, pagina, tamano 
 		return vacia, err
 	}
 
+	// Sin horario no se puede agendar: no se anuncia como disponible. Si la
+	// lectura falla se muestran como no disponibles en vez de romper el listado.
+	horario, _ := s.conHorario(ctx, map[string]string{})
+
 	items := make([]models.Empleado, 0, len(filas))
 	for _, u := range filas {
 		e := models.Empleado{
@@ -290,10 +296,10 @@ func (s *Empleados) Listar(ctx context.Context, busqueda string, pagina, tamano 
 			Nombre:         strings.TrimSpace(u.Nombre + " " + u.Apellido),
 			FotoURL:        u.FotoUrl,
 			Ciudad:         u.Ciudad,
-			Disponible:     u.Disponible,
 			Especialidades: []string{},
 		}
 		if p, ok := perfilPorUsuario[u.Id]; ok {
+			e.Disponible = u.Disponible && horario[p.Id]
 			e.Descripcion = p.Bio
 			e.Calificacion = p.RatingPromedio
 			e.TotalServicios = p.TotalTrabajos
@@ -344,7 +350,9 @@ func (s *Empleados) perfilesDe(ctx context.Context, usuarios []filaUsuario) (map
 	// que 20 peticiones.
 	o := &OpcionesUpstream{Query: map[string][]string{}}
 	o.Query.Set("query", QueryBeego(map[string]string{"Activo": "true"}))
-	o.Query.Set("limit", strconv.Itoa(len(usuarios)*4))
+	// Se leen todos: con un limite por pagina, los perfiles de la pagina podian
+	// quedar fuera y el empleado salia sin datos ni disponibilidad.
+	o.Query.Set("limit", "5000")
 
 	var perfiles []filaPerfil
 	if err := s.empleo.Get(ctx, "perfiles_empleado", o, &perfiles); err != nil {
@@ -359,6 +367,26 @@ func (s *Empleados) perfilesDe(ctx context.Context, usuarios []filaUsuario) (map
 	for _, p := range perfiles {
 		if quiero[p.IdUsuarios] {
 			out[p.IdUsuarios] = p
+		}
+	}
+	return out, nil
+}
+
+// conHorario devuelve los ids de perfil que tienen al menos una franja activa
+// en empleo.disponibilidad_empleado que cumpla los filtros dados.
+func (s *Empleados) conHorario(ctx context.Context, filtros map[string]string) (map[int]bool, error) {
+	filtros["Activo"] = "true"
+	o := &OpcionesUpstream{Query: map[string][]string{}}
+	o.Query.Set("query", QueryBeego(filtros))
+	o.Query.Set("limit", "5000")
+	var filas []filaDisponibilidad
+	if err := s.empleo.Get(ctx, "disponibilidad_empleado", o, &filas); err != nil {
+		return map[int]bool{}, err
+	}
+	out := make(map[int]bool, len(filas))
+	for _, f := range filas {
+		if f.IdPerfilesEmpleado != nil {
+			out[f.IdPerfilesEmpleado.Id] = true
 		}
 	}
 	return out, nil
