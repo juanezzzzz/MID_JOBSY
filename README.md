@@ -108,6 +108,14 @@ MID_URL_CATALOGO=http://localhost:8084
 MID_URL_TIENDA=http://localhost:8085
 MID_URL_SUSCRIPCIONES=http://localhost:8086
 MID_URL_SOPORTE=http://localhost:8087
+
+# Recuperación de contraseña. Sin MID_SMTP_HOST, en dev el enlace sale en el log.
+MID_SMTP_HOST=smtp.gmail.com
+MID_SMTP_PUERTO=587                      # STARTTLS
+MID_SMTP_USUARIO=
+MID_SMTP_CLAVE=
+MID_SMTP_REMITENTE=no-responder@jobsy.local
+MID_URL_FRONT=http://localhost:4200      # origen de los enlaces del correo
 ```
 
 Los puertos de los upstream los decide el mid: `Jobsy_API` no define ninguno por defecto

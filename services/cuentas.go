@@ -2,10 +2,14 @@ package services
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"api_MID/models"
@@ -20,6 +24,18 @@ type Cuentas struct {
 	core   *ClienteUpstream
 	auth   *ServicioAuth
 	perfil *PerfilRegistro
+
+	correo   *Correo
+	urlFront string
+
+	muEnvios    sync.Mutex
+	ultimoEnvio map[string]time.Time
+}
+
+// ConCorreo activa el envio del enlace de recuperacion de contrasena.
+func (c *Cuentas) ConCorreo(co *Correo, urlFront string) *Cuentas {
+	c.correo, c.urlFront = co, urlFront
+	return c
 }
 
 // ConPerfil activa el guardado de los datos opcionales del registro
@@ -62,10 +78,11 @@ type filaCredencial struct {
 	IdUsuarios *struct {
 		Id int `json:"Id"`
 	} `json:"IdUsuarios"`
-	PasswordHash     string `json:"PasswordHash"`
-	IntentosFallidos int    `json:"IntentosFallidos"`
-	Bloqueado        bool   `json:"Bloqueado"`
-	Activo           bool   `json:"Activo"`
+	PasswordHash     string     `json:"PasswordHash"`
+	IntentosFallidos int        `json:"IntentosFallidos"`
+	Bloqueado        bool       `json:"Bloqueado"`
+	Activo           bool       `json:"Activo"`
+	TokenExpiraEn    *time.Time `json:"TokenExpiraEn"`
 }
 
 // rolDesdeBase traduce el nombre del rol de la base al del frontend.
@@ -377,41 +394,128 @@ func (c *Cuentas) idRol(ctx context.Context, nombre string) (int, error) {
 	return 0, models.Upstream("core", fmt.Errorf("core.roles_usuarios no tiene el rol %q", nombre))
 }
 
-// SolicitarReinicioPassword marca la credencial con un token de reinicio.
+// SolicitarReinicioPassword genera un token de un solo uso y envia por correo
+// el enlace para fijar una contrasena nueva.
 //
 // Responde igual exista o no la cuenta: decir "ese correo no esta registrado"
-// permitiria enumerar usuarios. El envio del correo no se hace aqui porque no
-// hay servicio de correo en el sistema; queda el token en la base.
+// permitiria enumerar usuarios. Por lo mismo el correo sale en segundo plano,
+// para que el tiempo de respuesta no delate si se envio.
 func (c *Cuentas) SolicitarReinicioPassword(ctx context.Context, correo string) error {
 	if err := ValidarEmail(correo); err != nil {
 		return err
 	}
 
 	usuario, err := c.porCorreo(ctx, correo)
-	if err != nil || usuario == nil {
+	if err != nil || usuario == nil || !usuario.Activo {
 		// Un fallo de upstream tampoco se distingue: silencio en ambos casos.
 		return nil
 	}
 
 	cred, err := c.credencialDe(ctx, usuario.Id)
-	if err != nil || cred == nil {
+	if err != nil || cred == nil || !cred.Activo {
+		return nil
+	}
+	// Silencioso como el resto: el enlace anterior sigue sirviendo.
+	if !c.puedeEnviarRecuperacion(strings.ToLower(usuario.Correo)) {
 		return nil
 	}
 
-	token, _, err := c.auth.Emitir(models.Usuario{
-		ID:    strconv.Itoa(usuario.Id),
-		Email: usuario.Correo,
-		Rol:   models.RolEmpleado,
-	})
-	if err != nil {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return models.Interno(err)
+	}
+	token := hex.EncodeToString(b)
+
+	// En la base va el hash: quien lea la tabla no puede usar el enlace.
+	if err := c.core.Fijar(ctx, "credenciales/"+strconv.Itoa(cred.Id), map[string]any{
+		"TokenReset":    hashTokenReset(token),
+		"TokenExpiraEn": time.Now().Add(time.Hour).Format(time.RFC3339),
+	}); err != nil {
+		slog.Error("no se pudo guardar el token de recuperacion", "error", err, "credencial", cred.Id)
 		return nil
 	}
 
-	_ = c.core.Fijar(ctx, "credenciales/"+strconv.Itoa(cred.Id), map[string]any{
-		"TokenReset":    token,
-		"TokenExpiraEn": time.Now().Add(2 * time.Hour).UTC().Format(time.RFC3339),
-	})
+	if c.correo == nil {
+		slog.Error("recuperacion de contrasena sin servicio de correo")
+		return nil
+	}
+	enlace := c.urlFront + "/auth/recuperar?token=" + token
+	para := usuario.Correo
+	go func() {
+		if err := c.correo.EnviarRecuperacion(para, enlace); err != nil {
+			slog.Error("no se pudo enviar el correo de recuperacion", "error", err)
+		}
+	}()
 	return nil
+}
+
+// esperaEntreCorreos es el minimo entre dos correos de recuperacion a la misma
+// cuenta. El limite por IP no basta: desde varias IPs se podria inundar un buzon.
+const esperaEntreCorreos = 2 * time.Minute
+
+// puedeEnviarRecuperacion registra el envio y dice si toca mandarlo.
+// shortcut: en memoria, por proceso; con varias replicas del mid habria que llevarlo a la base.
+func (c *Cuentas) puedeEnviarRecuperacion(correo string) bool {
+	ahora := time.Now()
+	c.muEnvios.Lock()
+	defer c.muEnvios.Unlock()
+	if c.ultimoEnvio == nil {
+		c.ultimoEnvio = map[string]time.Time{}
+	}
+	for k, t := range c.ultimoEnvio {
+		if ahora.Sub(t) >= esperaEntreCorreos {
+			delete(c.ultimoEnvio, k)
+		}
+	}
+	if _, reciente := c.ultimoEnvio[correo]; reciente {
+		return false
+	}
+	c.ultimoEnvio[correo] = ahora
+	return true
+}
+
+// RestablecerPassword fija una contrasena nueva con el token del correo de
+// recuperacion. El token sirve una sola vez y vence a la hora.
+func (c *Cuentas) RestablecerPassword(ctx context.Context, token, nueva string) error {
+	invalido := models.Validacion("El enlace no es valido o ya vencio. Solicita uno nuevo.").
+		ConCampo("token", "Invalido o vencido.")
+	if len(token) != 64 {
+		return invalido
+	}
+	if err := ValidarPassword(nueva); err != nil {
+		return err
+	}
+
+	var filas []filaCredencial
+	o := &OpcionesUpstream{Query: map[string][]string{}}
+	o.Query.Set("query", QueryBeego(map[string]string{"TokenReset": hashTokenReset(token)}))
+	o.Query.Set("limit", "1")
+	if err := c.core.Get(ctx, "credenciales", o, &filas); err != nil {
+		return err
+	}
+	if len(filas) == 0 {
+		return invalido
+	}
+	cred := filas[0]
+	if !cred.Activo || cred.TokenExpiraEn == nil || time.Now().After(*cred.TokenExpiraEn) {
+		return invalido
+	}
+
+	hash, err := c.auth.Hash(nueva)
+	if err != nil {
+		return err
+	}
+	return c.core.Fijar(ctx, "credenciales/"+strconv.Itoa(cred.Id), map[string]any{
+		"PasswordHash":     hash,
+		"TokenReset":       "",
+		"IntentosFallidos": 0,
+	})
+}
+
+// hashTokenReset es lo que se guarda y se busca en credenciales.token_reset.
+func hashTokenReset(token string) string {
+	h := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(h[:])
 }
 
 // DarDeBaja desactiva la cuenta del usuario.

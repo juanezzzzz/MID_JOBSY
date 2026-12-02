@@ -108,6 +108,24 @@ func (c *CuentasController) Recuperar() {
 	c.SinContenido()
 }
 
+// Restablecer fija la contrasena nueva con el token del correo de
+// recuperacion. POST /api/usuarios/restablecer con {"token","password"}.
+func (c *CuentasController) Restablecer() {
+	var p struct {
+		Token    string `json:"token"`
+		Password string `json:"password"`
+	}
+	if err := c.LeerJSON(&p); err != nil {
+		c.Fallo(err)
+		return
+	}
+	if err := svc.Cuentas.RestablecerPassword(c.Contexto(), p.Token, p.Password); err != nil {
+		c.Fallo(err)
+		return
+	}
+	c.SinContenido()
+}
+
 // PerfilController atiende todo lo que el usuario gestiona de si mismo.
 type PerfilController struct {
 	SesionController
