@@ -69,7 +69,7 @@ func CargarConfig() (*Config, error) {
 		Entorno:            conf("entorno", "dev"),
 		JWTDuracion:        confDuracion("jwt_duracion", 24*time.Hour),
 		TimeoutUpstream:    confDuracion("timeout_upstream", 10*time.Second),
-		OrigenesPermitidos: confLista("origenes", []string{"http://localhost:4200"}),
+		OrigenesPermitidos: confLista("origenes", []string{"http://localhost:4200", "http://127.0.0.1:4200"}),
 		DirArchivos:        conf("dir_archivos", "archivos"),
 		URLPublica:         conf("url_publica", "http://localhost:9090"),
 		SecretoPasarela:    conf("secreto_pasarela", ""),
