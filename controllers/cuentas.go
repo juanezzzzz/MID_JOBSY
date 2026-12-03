@@ -303,7 +303,7 @@ func (c *PerfilController) CerrarSesion() {
 
 // HojaVida devuelve la hoja de vida del usuario. GET /api/usuarios/hoja-de-vida.
 func (c *PerfilController) HojaVida() {
-	id, err := c.UsuarioActual()
+	id, err := c.UsuarioConRol(models.RolEmpleado) // solo empleados (Front#99)
 	if err != nil {
 		c.Fallo(err)
 		return
@@ -319,7 +319,7 @@ func (c *PerfilController) HojaVida() {
 // ActualizarHojaVida guarda la hoja de vida completa y devuelve la version
 // resultante. PUT /api/usuarios/hoja-de-vida.
 func (c *PerfilController) ActualizarHojaVida() {
-	id, err := c.UsuarioActual()
+	id, err := c.UsuarioConRol(models.RolEmpleado) // solo empleados (Front#99)
 	if err != nil {
 		c.Fallo(err)
 		return
@@ -335,35 +335,6 @@ func (c *PerfilController) ActualizarHojaVida() {
 		return
 	}
 	c.Responder(http.StatusOK, res)
-}
-
-// SubirCV recibe el archivo del CV (multipart "cv"), lo guarda y fija su url en
-// la hoja de vida. Responde 201 con {url}. POST /api/usuarios/hoja-de-vida/archivo.
-func (c *PerfilController) SubirCV() {
-	id, err := c.UsuarioActual()
-	if err != nil {
-		c.Fallo(err)
-		return
-	}
-	antes, err := svc.HojasVida.Mia(c.Contexto(), id)
-	if err != nil {
-		c.Fallo(err)
-		return
-	}
-	url, err := c.recibirArchivo("cv", "cv")
-	if err != nil {
-		c.Fallo(err)
-		return
-	}
-	if _, err := svc.HojasVida.Actualizar(c.Contexto(), id, models.HojaVida{ArchivoURL: url}); err != nil {
-		services.BorrarSubidos(c.Contexto(), svc.Almacen, url)
-		c.Fallo(err)
-		return
-	}
-	if antes.ArchivoURL != url {
-		services.BorrarSubidos(c.Contexto(), svc.Almacen, antes.ArchivoURL)
-	}
-	c.Responder(http.StatusCreated, map[string]string{"url": url})
 }
 
 // MiDisponibilidad lista las franjas horarias en que el empleado esta

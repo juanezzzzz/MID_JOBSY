@@ -85,8 +85,9 @@ func (c *BaseController) servir(ruta, cache string) {
 
 // recibirArchivo procesa una subida multipart y devuelve la url publica.
 //
-// El nombre del campo es el que usa cada formulario del frontend: "foto" para
-// la imagen de perfil y "cv" para la hoja de vida.
+// El nombre del campo es el que usa cada formulario del frontend ("foto",
+// "documento"...). La subida manual de CV se retiro (Front#99): la hoja de
+// vida la genera el sistema.
 //
 // El tamano maximo de la peticion entera lo corta Beego antes de leer nada
 // (maxuploadsize en app.conf): sin eso un cliente puede agotar la memoria del

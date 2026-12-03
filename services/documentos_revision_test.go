@@ -140,3 +140,14 @@ func TestSegundaCargaReemplazaPendienteYConservaVerificada(t *testing.T) {
 		t.Fatalf("estado tras la segunda carga: %v", e.docs)
 	}
 }
+
+// Front#99: la hoja de vida ya no se sube como documento de verificacion.
+func TestDocumentoHojaDeVidaNoSeAdmite(t *testing.T) {
+	s, e := nuevoPerfilDocs(t, map[int]map[string]any{})
+	if _, err := s.SubirDocumento(context.Background(), "4", "hoja_vida", "http://mid/api/archivos/documentos/x.pdf"); err == nil {
+		t.Fatal("el tipo hoja_vida debe rechazarse")
+	}
+	if len(e.docs) != 0 {
+		t.Fatal("no debe registrar nada")
+	}
+}

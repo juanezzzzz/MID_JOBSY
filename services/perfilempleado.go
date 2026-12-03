@@ -288,6 +288,12 @@ func (s *PerfilEmpleado) SubirDocumento(ctx context.Context, idUsuario, tipo, ur
 	if tipo == "" {
 		tipo = "foto"
 	}
+	// Solo identidad y antecedentes: la hoja de vida la genera el sistema
+	// (Front#99) y ya no se sube como documento.
+	if tipo != "foto" && tipo != "antecedentes" {
+		return nil, models.Validacion("Tipo de documento no admitido: "+tipo).
+			ConCampo("tipo", "Usa foto o antecedentes.")
+	}
 	if strings.TrimSpace(url) == "" {
 		return nil, models.Validacion("Falta la url del documento.").ConCampo("url", "Obligatoria.")
 	}

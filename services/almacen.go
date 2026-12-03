@@ -62,6 +62,8 @@ var tiposPermitidos = map[string]map[string]string{
 		"image/png":  ".png",
 		"image/webp": ".webp",
 	},
+	// cv ya no recibe subidas (Front#99); sigue aqui para servir, con
+	// sesion, los que se subieron antes.
 	"cv": {
 		"application/pdf": ".pdf",
 	},
