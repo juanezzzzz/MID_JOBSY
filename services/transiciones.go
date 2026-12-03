@@ -16,14 +16,18 @@ package services
 // tienen sus propias operaciones):
 //              pagado -> procesando -> enviado -> entregado (se puede saltar procesando)
 //              pendiente -> pagado | cancelado; cobrado -> reembolsado
+//              pagado | procesando -> cancelado (el comprador, con reembolso, MID#55)
+//              entregado -> devolucion_solicitada -> reembolsado | entregado
 // cancelado y reembolsado son finales.
 var transiciones = map[string]map[string][]string{
 	"pedido": {
 		"pendiente":  {"pagado", "cancelado"},
-		"pagado":     {"procesando", "enviado", "reembolsado"},
-		"procesando": {"enviado", "reembolsado"},
+		"pagado":     {"procesando", "enviado", "reembolsado", "cancelado"},
+		"procesando": {"enviado", "reembolsado", "cancelado"},
 		"enviado":    {"entregado", "reembolsado"},
-		"entregado":  {"reembolsado"},
+		"entregado":  {"reembolsado", "devolucion_solicitada"},
+		// La devolucion la resuelve el admin: aprobada se reembolsa, rechazada vuelve a entregado.
+		"devolucion_solicitada": {"reembolsado", "entregado"},
 	},
 	"contratacion": {
 		"activa": {"completada", "cancelada"},

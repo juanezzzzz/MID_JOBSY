@@ -29,6 +29,14 @@ type Pagos struct {
 	portalDemo string
 	// confirmaciones serializa la resolucion de un mismo pago.
 	confirmaciones Cerrojos
+	// reponer devuelve el stock reservado de un pedido cuyo PSE se rechaza.
+	reponer func(ctx context.Context, idPedido int) error
+}
+
+// ConReposicion fija como devolver el stock de un pedido cuyo pago se rechaza.
+func (p *Pagos) ConReposicion(f func(ctx context.Context, idPedido int) error) *Pagos {
+	p.reponer = f
+	return p
 }
 
 // ConPortalDemo activa la pagina de banco de pruebas para el PSE simulado.
@@ -404,6 +412,12 @@ func (p *Pagos) Confirmar(ctx context.Context, idPago string, aprobado bool) (*R
 			if err := p.tienda.Fijar(ctx, "facturacion/"+strconv.Itoa(f.IdPedidos.Id), cambios); err != nil {
 				slog.Error("pago confirmado pero el pedido no cambio de estado",
 					"pago", f.Id, "pedido", f.IdPedidos.Id, "estado", nombre, "error", err)
+			}
+			// El checkout reservo el stock al crear el pedido: un PSE rechazado lo libera.
+			if !aprobado && p.reponer != nil {
+				if err := p.reponer(ctx, f.IdPedidos.Id); err != nil {
+					slog.Error("pse rechazado sin reponer stock", "pedido", f.IdPedidos.Id, "error", err)
+				}
 			}
 		}
 	}

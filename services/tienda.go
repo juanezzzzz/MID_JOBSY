@@ -205,6 +205,7 @@ type filaPedido struct {
 	Total      float64     `json:"Total"`
 	Activo     bool        `json:"Activo"`
 	CreadoEn   string      `json:"CreadoEn"`
+	ActualizadoEn string   `json:"ActualizadoEn"`
 
 	FacturaNombre    *string `json:"FacturaNombre"`
 	FacturaTelefono  *string `json:"FacturaTelefono"`
@@ -1309,7 +1310,13 @@ func (s *Tienda) Reembolsar(ctx context.Context, idPedido, motivo string) (*Resu
 	l := s.reembolsos.De(strconv.Itoa(id))
 	l.Lock()
 	defer l.Unlock()
+	return s.reembolsarComo(ctx, id, motivo, "reembolsado")
+}
 
+// reembolsarComo devuelve el dinero de un pedido cobrado, repone su stock y lo
+// deja en estadoFinal (reembolsado, o cancelado si lo cancela el comprador).
+// Quien llama tiene tomado el cerrojo del pedido.
+func (s *Tienda) reembolsarComo(ctx context.Context, id int, motivo, estadoFinal string) (*ResultadoReembolso, error) {
 	pedido, err := s.pedidoPorID(ctx, id)
 	if err != nil {
 		return nil, err
@@ -1324,7 +1331,7 @@ func (s *Tienda) Reembolsar(ctx context.Context, idPedido, motivo string) (*Resu
 	}
 	// Solo se devuelve lo que se llego a cobrar. Un pedido pendiente (un PSE
 	// sin confirmar) o cancelado no tiene dinero que devolver.
-	if !puedePasar("pedido", estado, "reembolsado") {
+	if !puedePasar("pedido", estado, estadoFinal) {
 		return nil, models.Conflicto(
 			"Solo se puede reembolsar un pedido cobrado. Este esta en estado «" + estado + "».")
 	}
@@ -1346,7 +1353,7 @@ func (s *Tienda) Reembolsar(ctx context.Context, idPedido, motivo string) (*Resu
 		PedidoID: strconv.Itoa(id),
 		PagoID:   strconv.Itoa(pago.Id),
 		Monto:    pago.Monto,
-		Estado:   "reembolsado",
+		Estado:   estadoFinal,
 		Mensaje:  "Se devolvieron " + formatearMonto(pago.Monto) + ".",
 	}
 
@@ -1355,7 +1362,7 @@ func (s *Tienda) Reembolsar(ctx context.Context, idPedido, motivo string) (*Resu
 		slog.Error("dinero devuelto pero el pago no quedo marcado",
 			"pedido", id, "pago", pago.Id, "error", err)
 	}
-	if idEstado, err := s.catalogo.IDEstado(ctx, "pedido", "reembolsado"); err == nil {
+	if idEstado, err := s.catalogo.IDEstado(ctx, "pedido", estadoFinal); err == nil {
 		if err := s.tienda.Fijar(ctx, "facturacion/"+strconv.Itoa(id),
 			map[string]any{"IdEstado": idEstado}); err != nil {
 			slog.Error("dinero devuelto pero el pedido no quedo marcado",
@@ -1366,6 +1373,12 @@ func (s *Tienda) Reembolsar(ctx context.Context, idPedido, motivo string) (*Resu
 	// 4. Reponer el stock.
 	res.StockRepuesto = s.reponerStockDe(ctx, id) == nil
 	return res, nil
+}
+
+// ReponerStock devuelve al catalogo las unidades de un pedido (lo usa Pagos
+// cuando un PSE de pedido se rechaza: el stock estaba reservado).
+func (s *Tienda) ReponerStock(ctx context.Context, idPedido int) error {
+	return s.reponerStockDe(ctx, idPedido)
 }
 
 // pedidoPorID lee un pedido activo.

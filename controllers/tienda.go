@@ -420,6 +420,52 @@ func (c *CatalogoController) SuscribirBoletin() {
 	c.SinContenido()
 }
 
+// CancelarPedido: el comprador anula un pedido que aun no salio (MID#55).
+// POST /api/tienda/pedidos/:id/cancelar con {"motivo"}.
+func (c *TiendaController) CancelarPedido() {
+	id, err := c.UsuarioActual()
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	var p struct {
+		Motivo string `json:"motivo"`
+	}
+	if err := c.LeerJSON(&p); err != nil {
+		c.Fallo(err)
+		return
+	}
+	res, err := svc.Tienda.CancelarPorComprador(c.Contexto(), id, c.ParamID(), p.Motivo)
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	c.Responder(http.StatusOK, res)
+}
+
+// SolicitarDevolucion: retracto de un pedido entregado (MID#55).
+// POST /api/tienda/pedidos/:id/devolucion con {"motivo"}.
+func (c *TiendaController) SolicitarDevolucion() {
+	id, err := c.UsuarioActual()
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	var p struct {
+		Motivo string `json:"motivo"`
+	}
+	if err := c.LeerJSON(&p); err != nil {
+		c.Fallo(err)
+		return
+	}
+	res, err := svc.Tienda.SolicitarDevolucion(c.Contexto(), id, c.ParamID(), p.Motivo, time.Now())
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	c.Responder(http.StatusOK, res)
+}
+
 // ConfirmarPagoDemo aprueba o rechaza un PSE desde el banco de pruebas.
 // POST /api/tienda/pagos/:id/demo con {"aprobado": true|false}.
 func (c *TiendaController) ConfirmarPagoDemo() {

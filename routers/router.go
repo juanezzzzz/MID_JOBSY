@@ -108,6 +108,8 @@ func init() {
 
 	beego.Router("/api/tienda/pedidos", &controllers.TiendaController{}, "post:CrearPedido")
 	beego.Router("/api/tienda/pedidos/mios", &controllers.TiendaController{}, "get:MisPedidos")
+	beego.Router("/api/tienda/pedidos/:id/cancelar", &controllers.TiendaController{}, "post:CancelarPedido")
+	beego.Router("/api/tienda/pedidos/:id/devolucion", &controllers.TiendaController{}, "post:SolicitarDevolucion")
 	beego.Router("/api/tienda/cupones/validar", &controllers.TiendaController{}, "post:ValidarCupon")
 	beego.Router("/api/tienda/carrito", &controllers.TiendaController{}, "get:MiCarrito;post:AgregarAlCarrito;delete:VaciarCarrito")
 	beego.Router("/api/tienda/carrito/:id", &controllers.TiendaController{}, "delete:QuitarDelCarrito;put:FijarEnCarrito")
@@ -136,6 +138,7 @@ func init() {
 	beego.Router("/api/tienda/admin/productos/:id/stock", &controllers.AdminTiendaController{}, "post:AjustarStock")
 	beego.Router("/api/tienda/admin/pedidos/:id/reembolsar", &controllers.AdminTiendaController{}, "post:Reembolsar")
 	beego.Router("/api/tienda/admin/pedidos/:id/estado", &controllers.AdminTiendaController{}, "put:CambiarEstadoPedido")
+	beego.Router("/api/tienda/admin/pedidos/:id/devolucion", &controllers.AdminTiendaController{}, "post:ResolverDevolucion")
 	beego.Router("/api/tienda/admin/categorias", &controllers.AdminTiendaController{}, "post:CrearCategoria")
 	beego.Router("/api/tienda/admin/categorias/:id", &controllers.AdminTiendaController{}, "put:RenombrarCategoria;delete:BorrarCategoria")
 

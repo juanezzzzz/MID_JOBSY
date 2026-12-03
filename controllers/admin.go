@@ -159,6 +159,25 @@ func (c *AdminTiendaController) CambiarEstadoPedido() {
 	c.Responder(http.StatusOK, res)
 }
 
+// ResolverDevolucion aprueba o rechaza la devolucion solicitada de :id.
+// POST /api/tienda/admin/pedidos/:id/devolucion con {"aprobar", "motivo"}.
+func (c *AdminTiendaController) ResolverDevolucion() {
+	var p struct {
+		Aprobar bool   `json:"aprobar"`
+		Motivo  string `json:"motivo"`
+	}
+	if err := c.LeerJSON(&p); err != nil {
+		c.Fallo(err)
+		return
+	}
+	res, err := svc.Tienda.ResolverDevolucion(c.Contexto(), c.ParamID(), p.Aprobar, p.Motivo)
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	c.Responder(http.StatusOK, res)
+}
+
 // Reembolsar deshace un pedido ya cobrado: devuelve el dinero y repone stock.
 // POST /api/tienda/admin/pedidos/:id/reembolsar.
 func (c *AdminTiendaController) Reembolsar() {

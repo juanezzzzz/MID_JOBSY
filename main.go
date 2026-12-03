@@ -126,6 +126,7 @@ func configurar() error {
 	// El PSE simulado lleva a la pagina «Banco de pruebas» del front (MID#32).
 	svcPagos := services.NuevoPagos(tienda, catSvc, registroPago, monedero).ConPortalDemo(cfg.URLFront)
 	svcTienda := services.NuevoTienda(tienda, catSvc, svcPagos).ConAvisos(avisos)
+	svcPagos.ConReposicion(svcTienda.ReponerStock)
 	svcCuentas := services.NuevoCuentas(core, svcAuth).ConPerfil(services.NuevoPerfilRegistro(core, empleo, cat, catSvc)).
 		ConCorreo(services.NuevoCorreo(cfg), cfg.URLFront)
 	servicios := &controllers.Servicios{
