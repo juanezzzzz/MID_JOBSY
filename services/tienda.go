@@ -527,6 +527,13 @@ func (s *Tienda) Checkout(ctx context.Context, idUsuario string, p PeticionCheck
 	if strings.TrimSpace(p.MetodoPago) == "" {
 		return nil, models.Validacion("Falta el metodo de pago.").ConCampo("metodoPago", "Obligatorio.")
 	}
+	// Antes de reservar stock o crear el pedido: el metodo tiene que tener
+	// pasarela (Nequi y Daviplata se retiraron, Jobsy_Front#91).
+	if s.pagos != nil {
+		if _, err := s.pagos.registro.Para(strings.ToLower(strings.TrimSpace(p.MetodoPago))); err != nil {
+			return nil, models.Validacion("Ese metodo de pago no esta disponible.").ConCampo("metodoPago", "No disponible.")
+		}
+	}
 	if err := validarEntrega(p.Entrega); err != nil {
 		return nil, err
 	}
@@ -540,18 +547,10 @@ func (s *Tienda) Checkout(ctx context.Context, idUsuario string, p PeticionCheck
 			return nil, err
 		}
 	}
-	// En PSE "correo" es el correo del comprobante; las billeteras mandan ahi
-	// el celular asociado, que tiene que ser un celular.
-	if c := strings.TrimSpace(p.Correo); c != "" {
-		switch strings.ToLower(strings.TrimSpace(p.MetodoPago)) {
-		case "pse":
-			if err := ValidarEmail(c); err != nil {
-				return nil, err
-			}
-		case "nequi", "daviplata":
-			if _, err := ValidarTelefono("correo", c); err != nil {
-				return nil, err
-			}
+	// En PSE "correo" es el correo del comprobante.
+	if c := strings.TrimSpace(p.Correo); c != "" && strings.EqualFold(strings.TrimSpace(p.MetodoPago), "pse") {
+		if err := ValidarEmail(c); err != nil {
+			return nil, err
 		}
 	}
 

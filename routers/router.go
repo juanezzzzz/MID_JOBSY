@@ -66,6 +66,7 @@ func init() {
 	// La notificacion la manda el proveedor de pago, que no trae sesion: la
 	// protege la firma, no el token.
 	beego.Router("/api/tienda/pagos/notificacion", &controllers.PasarelaController{}, "post:Notificacion")
+	beego.Router("/api/tienda/pagos/:id/demo", &controllers.TiendaController{}, "post:ConfirmarPagoDemo")
 
 	// ---- Con sesion ----
 	beego.Router("/api/usuarios/perfil", &controllers.PerfilController{}, "get:Perfil;put:ActualizarPerfil")

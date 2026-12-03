@@ -420,6 +420,29 @@ func (c *CatalogoController) SuscribirBoletin() {
 	c.SinContenido()
 }
 
+// ConfirmarPagoDemo aprueba o rechaza un PSE desde el banco de pruebas.
+// POST /api/tienda/pagos/:id/demo con {"aprobado": true|false}.
+func (c *TiendaController) ConfirmarPagoDemo() {
+	id, err := c.UsuarioActual()
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	var p struct {
+		Aprobado bool `json:"aprobado"`
+	}
+	if err := c.LeerJSON(&p); err != nil {
+		c.Fallo(err)
+		return
+	}
+	res, err := svc.Pagos.ConfirmarDemo(c.Contexto(), id, c.ParamID(), p.Aprobado)
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	c.Responder(http.StatusOK, res)
+}
+
 // RecargarSaldo cobra con tarjeta y abona el monto al saldo Jobsy.
 // POST /api/tienda/saldo/recargar con {"monto","metodoPago","titular","ultimos4"}.
 func (c *TiendaController) RecargarSaldo() {
