@@ -2,17 +2,17 @@ package services
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
-	"sync"
-	"sync/atomic"
-	"context"
-	"log/slog"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"api_MID/models"
@@ -76,7 +76,6 @@ var DocumentosLegales = map[string]bool{
 	"condiciones_compra":      true, // tienda, planes y saldo
 	"autorizacion_perfil":     true, // empleado: verificar documento y mostrar hoja de vida
 	"referencias_consentidas": true, // empleado: sus referencias aceptaron ser contactadas
-	"boletin":                 true,
 	"uso_imagen":              true,
 }
 
@@ -347,4 +346,29 @@ func recortar(s string, n int) string {
 		return s
 	}
 	return string(r[:n])
+}
+
+// MisAceptaciones devuelve, por documento, la ultima version que acepto el
+// usuario segun la bitacora. El front la compara con la vigente para pedir
+// de nuevo la aceptacion cuando cambia (Front#79).
+func (a *Auditoria) MisAceptaciones(ctx context.Context, usuarioID int) (map[string]string, error) {
+	pag, err := a.Listar(ctx, FiltroAuditoria{Accion: AccionAceptacionLegal, UsuarioID: usuarioID, Pagina: 1, Tamano: 200})
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for _, e := range pag.Items { // de lo mas reciente a lo mas antiguo
+		var d struct {
+			Documentos []models.AceptacionLegal `json:"documentos"`
+		}
+		if json.Unmarshal([]byte(e.Detalle), &d) != nil {
+			continue
+		}
+		for _, x := range d.Documentos {
+			if _, ya := out[x.Documento]; !ya {
+				out[x.Documento] = x.Version
+			}
+		}
+	}
+	return out, nil
 }

@@ -332,7 +332,7 @@ func (s *Empleador) avisar(ctx context.Context, idUsuario int, titulo, cuerpo, d
 	if s.avisos == nil {
 		return
 	}
-	if err := s.avisos.Crear(ctx, idUsuario, "postulacion", titulo, cuerpo, destino); err != nil {
+	if err := s.avisos.Crear(ctx, idUsuario, EvEstadoPostulacion, titulo, cuerpo, destino); err != nil {
 		slog.Warn("no se pudo crear la notificacion", "usuario", idUsuario, "error", err)
 	}
 }

@@ -31,6 +31,13 @@ type Pagos struct {
 	confirmaciones Cerrojos
 	// reponer devuelve el stock reservado de un pedido cuyo PSE se rechaza.
 	reponer func(ctx context.Context, idPedido int) error
+	avisos  *Notificaciones
+}
+
+// ConAvisos avisa del resultado de los pagos que se resuelven despues (PSE).
+func (p *Pagos) ConAvisos(n *Notificaciones) *Pagos {
+	p.avisos = n
+	return p
 }
 
 // ConReposicion fija como devolver el stock de un pedido cuyo pago se rechaza.
@@ -419,6 +426,16 @@ func (p *Pagos) Confirmar(ctx context.Context, idPago string, aprobado bool) (*R
 					slog.Error("pse rechazado sin reponer stock", "pedido", f.IdPedidos.Id, "error", err)
 				}
 			}
+		}
+	}
+
+	if p.avisos != nil {
+		que, destino := "Tu recarga de "+formatearMonto(f.Monto), "/app/billetera"
+		if f.IdPedidos != nil {
+			que, destino = "El pago de tu pedido "+NumeroPedido(f.IdPedidos.Id), "/app/pedidos"
+		}
+		if err := p.avisos.Crear(ctx, f.IdUsuarios, EvPago, "Pago "+estado, que+" fue "+estado+".", destino); err != nil {
+			slog.Warn("no se pudo avisar el resultado del pago", "pago", f.Id, "error", err)
 		}
 	}
 

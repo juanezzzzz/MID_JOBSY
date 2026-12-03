@@ -2,27 +2,75 @@ package controllers
 
 import (
 	"fmt"
-	"mime/multipart"
 	"io"
+	"mime/multipart"
 	"net/http"
+	"strings"
 
 	"api_MID/models"
 	"api_MID/services"
 )
 
-// ArchivosController sirve los archivos guardados. Es publico: los nombres
-// son aleatorios y no se pueden adivinar.
+// ArchivosController sirve los archivos publicos (fotos de perfil, ofertas,
+// resenas). Los nombres son aleatorios y no se pueden adivinar. Documentos y
+// CV no salen por aqui: ver ArchivosPrivadosController.
 type ArchivosController struct {
 	BaseController
 }
 
-// Servir entrega un archivo guardado.
+// Servir entrega un archivo publico. GET /archivos/*.
 func (c *ArchivosController) Servir() {
-	if svc.Almacen == nil {
+	ruta := c.Ctx.Input.Param(":splat")
+	if svc.Almacen == nil || services.EsPrivado(ruta) {
 		c.Fallo(models.NoEncontrado("ese archivo"))
 		return
 	}
-	f, tipo, err := svc.Almacen.Abrir(c.Contexto(), c.Ctx.Input.Param(":splat"))
+	// Los archivos llevan nombre aleatorio y no cambian, asi que se pueden
+	// cachear largo.
+	c.servir(ruta, "public, max-age=31536000, immutable")
+}
+
+// ArchivosPrivadosController sirve documentos de verificacion y CV con sesion:
+// al titular o a un administrador (MID#36).
+type ArchivosPrivadosController struct {
+	SesionController
+}
+
+// Servir entrega el archivo si es del usuario o si es admin; si no, 404 (no
+// se confirma que exista). GET /api/archivos/*.
+func (c *ArchivosPrivadosController) Servir() {
+	ruta := c.Ctx.Input.Param(":splat")
+	cl, ok := services.ClaimsDesdeCtx(c.Contexto())
+	if svc.Almacen == nil || !services.EsPrivado(ruta) || !ok {
+		c.Fallo(models.NoEncontrado("ese archivo"))
+		return
+	}
+	var suyas []string
+	if cl.Rol != models.RolAdmin {
+		docs, err := svc.PerfilEmpleado.Documentos(c.Contexto(), cl.UsuarioID)
+		if err != nil {
+			c.Fallo(err)
+			return
+		}
+		for _, d := range docs {
+			suyas = append(suyas, d.ArchivoURL)
+		}
+		if strings.HasPrefix(ruta, "cv/") && cl.Rol == models.RolEmpleado {
+			if hv, err := svc.HojasVida.Mia(c.Contexto(), cl.UsuarioID); err == nil {
+				suyas = append(suyas, hv.ArchivoURL)
+			}
+		}
+	}
+	if !services.PuedeVerArchivoPrivado(cl.Rol, ruta, suyas) {
+		c.Fallo(models.NoEncontrado("ese archivo"))
+		return
+	}
+	// Datos personales: ni proxies ni el disco del navegador los guardan.
+	c.servir(ruta, "private, no-store")
+}
+
+func (c *BaseController) servir(ruta, cache string) {
+	f, tipo, err := svc.Almacen.Abrir(c.Contexto(), ruta)
 	if err != nil {
 		c.Fallo(models.NoEncontrado("ese archivo"))
 		return
@@ -31,16 +79,15 @@ func (c *ArchivosController) Servir() {
 
 	c.Ctx.Output.Header("Content-Type", tipo)
 	c.Ctx.Output.Header("X-Content-Type-Options", "nosniff")
-	// Los archivos llevan nombre aleatorio y no cambian, asi que se pueden
-	// cachear largo.
-	c.Ctx.Output.Header("Cache-Control", "public, max-age=31536000, immutable")
+	c.Ctx.Output.Header("Cache-Control", cache)
 	_, _ = io.Copy(c.Ctx.ResponseWriter, f)
 }
 
 // recibirArchivo procesa una subida multipart y devuelve la url publica.
 //
-// El nombre del campo es el que usa cada formulario del frontend: "foto" para
-// la imagen de perfil y "cv" para la hoja de vida.
+// El nombre del campo es el que usa cada formulario del frontend ("foto",
+// "documento"...). La subida manual de CV se retiro (Front#99): la hoja de
+// vida la genera el sistema.
 //
 // El tamano maximo de la peticion entera lo corta Beego antes de leer nada
 // (maxuploadsize en app.conf): sin eso un cliente puede agotar la memoria del
@@ -58,7 +105,7 @@ func (c *SesionController) recibirArchivo(campo, carpeta string) (string, error)
 
 	_, cabecera, err := r.FormFile(campo)
 	if err != nil {
-		return "", models.Validacion("Falta el archivo en el campo " + campo + ".").ConCampo(campo, "Obligatorio.")
+		return "", models.Validacion("Falta el archivo en el campo "+campo+".").ConCampo(campo, "Obligatorio.")
 	}
 	return c.guardarArchivo(cabecera, carpeta)
 }

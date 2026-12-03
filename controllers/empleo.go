@@ -269,8 +269,11 @@ func (c *EmpleoController) Contratar() {
 // ContratarDirecto contrata a alguien del buscador sin oferta previa: el
 // servicio crea por dentro la oferta y la postulacion necesarias. Responde
 // 201. POST /api/empleo/contrataciones/directa.
+//
+// Contratar es una capacidad, no un rol (MID#60): un empleado tambien puede
+// contratar a otro empleado. Nadie puede contratarse a si mismo.
 func (c *EmpleoController) ContratarDirecto() {
-	id, err := c.UsuarioConRol(models.RolEmpleador)
+	id, err := c.UsuarioConRol(services.RolesQueContratan...)
 	if err != nil {
 		c.Fallo(err)
 		return

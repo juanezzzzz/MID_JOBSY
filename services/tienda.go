@@ -77,7 +77,7 @@ func (s *Tienda) CambiarEstadoPedido(ctx context.Context, idPedido, estado strin
 		return nil, err
 	}
 	if s.avisos != nil {
-		if err := s.avisos.Crear(ctx, pedido.IdUsuarios, "sistema", "Tu pedido "+texto,
+		if err := s.avisos.Crear(ctx, pedido.IdUsuarios, EvPedido, "Tu pedido "+texto,
 			"Tu pedido "+NumeroPedido(id)+" "+texto+".", "/app/pedidos"); err != nil {
 			slog.Warn("no se pudo avisar el cambio de estado del pedido", "pedido", id, "error", err)
 		}
@@ -195,17 +195,17 @@ type filaProducto struct {
 }
 
 type filaPedido struct {
-	Id         int         `json:"Id"`
-	IdUsuarios int         `json:"IdUsuarios"`
-	IdCarritos *refAnidada `json:"IdCarritos"`
-	IdEstado   int         `json:"IdEstado"`
-	Subtotal   float64     `json:"Subtotal"`
-	Descuento  float64     `json:"DescuentoTotal"`
-	Envio      float64     `json:"Envio"`
-	Total      float64     `json:"Total"`
-	Activo     bool        `json:"Activo"`
-	CreadoEn   string      `json:"CreadoEn"`
-	ActualizadoEn string   `json:"ActualizadoEn"`
+	Id            int         `json:"Id"`
+	IdUsuarios    int         `json:"IdUsuarios"`
+	IdCarritos    *refAnidada `json:"IdCarritos"`
+	IdEstado      int         `json:"IdEstado"`
+	Subtotal      float64     `json:"Subtotal"`
+	Descuento     float64     `json:"DescuentoTotal"`
+	Envio         float64     `json:"Envio"`
+	Total         float64     `json:"Total"`
+	Activo        bool        `json:"Activo"`
+	CreadoEn      string      `json:"CreadoEn"`
+	ActualizadoEn string      `json:"ActualizadoEn"`
 
 	FacturaNombre    *string `json:"FacturaNombre"`
 	FacturaTelefono  *string `json:"FacturaTelefono"`

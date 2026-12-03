@@ -23,7 +23,7 @@ func init() {
 	beego.InsertFilterChain("*", controllers.Auditar)
 	beego.InsertFilterChain("*", controllers.LimitarPeticiones(240, 120))
 	// Mas estricto donde se adivinan contrasenas o se envian correos.
-	for _, r := range []string{"/api/usuarios/login", "/api/usuarios/login/google", "/api/usuarios/recuperar", "/api/usuarios/restablecer"} {
+	for _, r := range []string{"/api/usuarios/login", "/api/usuarios/login/google", "/api/usuarios/login/codigo", "/api/usuarios/doble-factor/*", "/api/usuarios/recuperar", "/api/usuarios/restablecer"} {
 		beego.InsertFilterChain(r, controllers.LimitarPeticiones(30, 10))
 	}
 
@@ -35,6 +35,7 @@ func init() {
 
 	beego.Router("/api/usuarios/login", &controllers.CuentasController{}, "post:Login")
 	beego.Router("/api/usuarios/login/google", &controllers.CuentasController{}, "get:ConfigGoogle;post:LoginGoogle")
+	beego.Router("/api/usuarios/login/codigo", &controllers.CuentasController{}, "post:LoginCodigo")
 	beego.Router("/api/usuarios/registro", &controllers.CuentasController{}, "post:Registro")
 	beego.Router("/api/usuarios/recuperar", &controllers.CuentasController{}, "post:Recuperar")
 	beego.Router("/api/usuarios/restablecer", &controllers.CuentasController{}, "post:Restablecer")
@@ -59,9 +60,9 @@ func init() {
 	beego.Router("/api/catalogo/categorias", &controllers.CatalogoController{}, "get:Categorias")
 	beego.Router("/api/suscripciones/planes", &controllers.CatalogoController{}, "get:Planes")
 	beego.Router("/api/tienda/metodos-pago", &controllers.CatalogoController{}, "get:MetodosPago")
-	beego.Router("/api/usuarios/boletin", &controllers.CatalogoController{}, "post:SuscribirBoletin")
 
 	beego.Router("/archivos/*", &controllers.ArchivosController{}, "get:Servir")
+	beego.Router("/api/archivos/*", &controllers.ArchivosPrivadosController{}, "get:Servir")
 
 	// La notificacion la manda el proveedor de pago, que no trae sesion: la
 	// protege la firma, no el token.
@@ -72,15 +73,19 @@ func init() {
 	beego.Router("/api/usuarios/perfil", &controllers.PerfilController{}, "get:Perfil;put:ActualizarPerfil")
 	beego.Router("/api/usuarios/perfil/foto", &controllers.PerfilController{}, "post:SubirFoto")
 	beego.Router("/api/usuarios/password", &controllers.PerfilController{}, "put:CambiarPassword")
+	beego.Router("/api/usuarios/doble-factor", &controllers.PerfilController{}, "get:DobleFactor")
+	beego.Router("/api/usuarios/doble-factor/activar", &controllers.PerfilController{}, "post:ActivarDobleFactor")
+	beego.Router("/api/usuarios/doble-factor/confirmar", &controllers.PerfilController{}, "post:ConfirmarDobleFactor")
+	beego.Router("/api/usuarios/doble-factor/desactivar", &controllers.PerfilController{}, "post:DesactivarDobleFactor")
 	beego.Router("/api/usuarios/baja", &controllers.PerfilController{}, "post:DarDeBaja")
 	beego.Router("/api/usuarios/baja/resumen", &controllers.PerfilController{}, "get:ResumenBaja")
 	beego.Router("/api/usuarios/logout", &controllers.PerfilController{}, "post:CerrarSesion")
 	beego.Router("/api/usuarios/hoja-de-vida", &controllers.PerfilController{}, "get:HojaVida;put:ActualizarHojaVida")
-	beego.Router("/api/usuarios/hoja-de-vida/archivo", &controllers.PerfilController{}, "post:SubirCV")
 	beego.Router("/api/usuarios/disponibilidad", &controllers.PerfilController{}, "get:MiDisponibilidad;put:FijarDisponibilidad")
 	beego.Router("/api/usuarios/documentos", &controllers.PerfilController{}, "get:MisDocumentos;post:SubirDocumento")
 	beego.Router("/api/usuarios/resenas", &controllers.PerfilController{}, "post:PublicarResena")
 	beego.Router("/api/usuarios/notificaciones", &controllers.PerfilController{}, "get:MisNotificaciones")
+	beego.Router("/api/usuarios/notificaciones/leidas", &controllers.PerfilController{}, "post:MarcarTodasLeidas")
 	beego.Router("/api/usuarios/notificaciones/:id/leida", &controllers.PerfilController{}, "post:MarcarNotificacionLeida")
 	beego.Router("/api/usuarios/configuracion", &controllers.PerfilController{}, "get:MiConfiguracion;put:ActualizarConfiguracion")
 	beego.Router("/api/usuarios/guardados", &controllers.PerfilController{}, "get:MisGuardados;post:GuardarPerfil")
@@ -122,10 +127,11 @@ func init() {
 	beego.Router("/api/suscripciones/mi-suscripcion", &controllers.SuscripcionesController{}, "get:MiSuscripcion")
 	beego.Router("/api/suscripciones/suscribir", &controllers.SuscripcionesController{}, "post:Suscribir")
 
-	beego.Router("/api/legal/aceptaciones", &controllers.LegalController{}, "post:Aceptar")
+	beego.Router("/api/legal/aceptaciones", &controllers.LegalController{}, "get:MisAceptaciones;post:Aceptar")
 
 	beego.Router("/api/soporte/reportes", &controllers.SoporteController{}, "get:MisReportes;post:CrearReporte")
 	beego.Router("/api/soporte/reportes/:id/mensajes", &controllers.SoporteController{}, "get:MensajesReporte;post:ResponderReporte")
+	beego.Router("/api/soporte/reportes/:id/historial", &controllers.SoporteController{}, "get:HistorialReporte")
 
 	// ---- Administracion ----
 	beego.Router("/api/tienda/admin/estadisticas", &controllers.AdminTiendaController{}, "get:Estadisticas")
@@ -143,8 +149,11 @@ func init() {
 	beego.Router("/api/tienda/admin/categorias/:id", &controllers.AdminTiendaController{}, "put:RenombrarCategoria;delete:BorrarCategoria")
 
 	beego.Router("/api/admin/auditoria", &controllers.AdminAuditoriaController{}, "get:Listar")
+	beego.Router("/api/admin/documentos", &controllers.AdminDocumentosController{}, "get:Listar")
+	beego.Router("/api/admin/documentos/:id", &controllers.AdminDocumentosController{}, "put:Revisar")
 	beego.Router("/api/soporte/admin/reportes", &controllers.AdminSoporteController{}, "get:Reportes")
 	beego.Router("/api/soporte/admin/reportes/:id", &controllers.AdminSoporteController{}, "delete:Retirar")
 	beego.Router("/api/soporte/admin/reportes/:id/mensajes", &controllers.AdminSoporteController{}, "get:Mensajes;post:ResponderComoSoporte")
 	beego.Router("/api/soporte/admin/reportes/:id/estado", &controllers.AdminSoporteController{}, "put:CambiarEstado")
+	beego.Router("/api/soporte/admin/reportes/:id/historial", &controllers.AdminSoporteController{}, "get:Historial")
 }

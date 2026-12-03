@@ -132,7 +132,7 @@ func CORS(siguiente web.FilterFunc) web.FilterFunc {
 
 		if ctx.Input.Method() == http.MethodOptions {
 			ctx.Output.Header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-			ctx.Output.Header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Request-Id, X-Dispositivo, Idempotency-Key")
+			ctx.Output.Header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Request-Id, X-Dispositivo, Idempotency-Key, X-Jobsy-Refresco")
 			ctx.Output.Header("Access-Control-Max-Age", "600")
 			ctx.ResponseWriter.WriteHeader(http.StatusNoContent)
 			return

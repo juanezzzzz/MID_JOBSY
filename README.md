@@ -141,34 +141,27 @@ Inventario contrastado con `routers/router.go` en `develop` (93 rutas, 2026-12-0
 
 | Dominio | Qué hace | Rutas |
 |---|---|---|
-| Cuentas | Registro, login (contraseña y Google para cuentas existentes), cierre y revocación de sesiones, intentos fallidos, recuperación de contraseña por correo, cambio de contraseña, baja con sus consecuencias | `/api/usuarios/{login,registro,recuperar,restablecer,password,logout,baja}` |
-| Perfil | Perfil y foto, hoja de vida (guardado atómico) y CV, disponibilidad semanal, documentos de verificación, configuración y privacidad, perfiles guardados, notificaciones | `/api/usuarios/{perfil,hoja-de-vida,disponibilidad,documentos,configuracion,guardados,notificaciones}` |
+| Cuentas | Registro, login (contraseña y Google; alta nueva con Google), cierre y revocación de sesiones, intentos fallidos, verificación en dos pasos por correo con códigos de recuperación (`docs/verificacion-dos-pasos.md`), recuperación de contraseña por correo, cambio de contraseña, baja con sus consecuencias | `/api/usuarios/{login,login/codigo,doble-factor,registro,recuperar,restablecer,password,logout,baja}` |
+| Perfil | Perfil y foto, hoja de vida (guardado atómico, solo empleados), disponibilidad semanal, documentos de verificación, configuración y privacidad, perfiles guardados, notificaciones | `/api/usuarios/{perfil,hoja-de-vida,disponibilidad,documentos,configuracion,guardados,notificaciones}` |
 | Empleados | Buscador con filtros en el servidor, destacados, detalle, reseñas y disponibilidad públicas | `/api/usuarios/empleados*` |
 | Empleo | Ofertas (alta, estados, fotos), postulaciones y su ciclo, contrataciones (por postulación y directas) con transiciones validadas, reseñas tras el servicio | `/api/empleo/*`, `/api/usuarios/resenas` |
 | Tienda | Catálogo, carrito, cupones, pedidos con idempotencia, cancelación y devolución, reseñas solo con compra, saldo y métodos guardados | `/api/tienda/*` |
 | Suscripciones | Planes, suscripción actual y alta | `/api/suscripciones/*` |
-| Soporte | Reportes con hilo de mensajes; el admin responde, cambia el estado o retira | `/api/soporte/*` |
-| Admin | Estadísticas, ventas, analíticas, productos y stock, categorías (nombre único, mover productos al borrar), pedidos (estado, reembolso, devoluciones), auditoría | `/api/tienda/admin/*`, `/api/admin/auditoria` |
-| Legal y auditoría | Aceptaciones legales escritas en línea; bitácora de peticiones con respaldo y reinyección | `/api/legal/aceptaciones` |
-| Archivos | Subidas validadas por contenido, nombre generado y límite por carpeta; sin huérfanos al reemplazar | `/archivos/*` |
+| Soporte | Reportes con hilo de mensajes; máquina de estados con motivo, responsable e historial; el admin responde, cambia el estado o retira | `/api/soporte/*` |
+| Admin | Revisión de documentos de verificación (cola, aprobar, rechazar con motivo), estadísticas, ventas, analíticas, productos y stock, categorías (nombre único, mover productos al borrar), pedidos (estado, reembolso, devoluciones), auditoría | `/api/tienda/admin/*`, `/api/admin/{auditoria,documentos}` |
+| Legal y auditoría | Aceptaciones legales escritas en línea y consulta de la última versión aceptada por documento (re-aceptación); bitácora de peticiones con respaldo y reinyección | `/api/legal/aceptaciones` |
+| Archivos | Subidas validadas por contenido, nombre generado y límite por carpeta; sin huérfanos al reemplazar. Documentos y CV solo con sesión, al titular o a un admin | `/archivos/*`, `/api/archivos/*` |
 
 ### Demo (sin dinero ni bancos reales)
 
 - Pagos con tarjeta y PSE contra la pasarela de pruebas del propio MID (`/api/tienda/pagos/:id/demo`,
   `/api/tienda/pagos/notificacion`) y recarga de saldo por PSE de pruebas.
-- Alta y cambio de planes de suscripción sin cobro real (renovación y cambios aún
-  inconsistentes: juanezzzzz/MID_JOBSY#33).
+- Alta y cambio de planes de suscripción con cobro ficticio aprobado, renovación mensual
+  demo y vencimiento al leer (`docs/suscripciones-demo.md`).
 
 ### Integraciones pendientes
 
-- Alta de cuentas nuevas con Google: juanezzzzz/MID_JOBSY#31.
-- Envío y baja del boletín (hoy solo se guardan suscriptores): juanezzzzz/MID_JOBSY#34.
-- Descargas protegidas de documentos y visibilidad del CV: juanezzzzz/MID_JOBSY#36; revisión
-  administrativa de documentos: juanezzzzz/MID_JOBSY#37.
-- Preferencias de notificación respetadas en todos los eventos: juanezzzzz/MID_JOBSY#61.
-- Estados de reportes con responsable e historial: juanezzzzz/MID_JOBSY#64.
-- Verificación en dos pasos real: SantiagoRicaurte06/Jobsy_Front#110.
-- Correo real: sin `MID_SMTP_HOST` los enlaces de recuperación salen en el log (solo en dev).
+- Correo real: sin `MID_SMTP_HOST` los enlaces de recuperación y los códigos de verificación salen en el log (solo en dev).
 
 ### Cómo validar
 

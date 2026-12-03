@@ -25,6 +25,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"api_MID/models"
 )
 
 // Archivo describe lo subido.
@@ -60,6 +62,8 @@ var tiposPermitidos = map[string]map[string]string{
 		"image/png":  ".png",
 		"image/webp": ".webp",
 	},
+	// cv ya no recibe subidas (Front#99); sigue aqui para servir, con
+	// sesion, los que se subieron antes.
 	"cv": {
 		"application/pdf": ".pdf",
 	},
@@ -74,6 +78,46 @@ var tiposPermitidos = map[string]map[string]string{
 		"image/png":  ".png",
 		"image/webp": ".webp",
 	},
+}
+
+// carpetasPrivadas guardan datos personales (identidad, antecedentes, CV):
+// no se sirven por /archivos sino por /api/archivos, con sesion, solo al
+// titular o a un administrador y sin cache compartida (MID#36).
+var carpetasPrivadas = map[string]bool{"documentos": true, "cv": true}
+
+// carpetaDe es la primera parte de una ruta relativa ("documentos/x.pdf").
+func carpetaDe(ruta string) string {
+	c, _, _ := strings.Cut(strings.TrimLeft(filepath.ToSlash(ruta), "/"), "/")
+	return c
+}
+
+// EsPrivado dice si la ruta relativa cae en una carpeta privada.
+func EsPrivado(ruta string) bool { return carpetasPrivadas[carpetaDe(ruta)] }
+
+// URLServible lleva una url guardada antes de MID#36 (/archivos/documentos/..)
+// a la ruta con sesion (/api/archivos/documentos/..). Las publicas no cambian.
+func URLServible(u string) string {
+	i := strings.Index(u, "/archivos/")
+	if i < 0 || strings.HasSuffix(u[:i], "/api") || !EsPrivado(u[i+len("/archivos/"):]) {
+		return u
+	}
+	return u[:i] + "/api" + u[i:]
+}
+
+// PuedeVerArchivoPrivado: un administrador ve cualquiera; el resto, solo los
+// suyos (urls de sus documentos o de su hoja de vida). Se compara la ruta
+// final, asi valen urls viejas y nuevas.
+func PuedeVerArchivoPrivado(rol models.Rol, ruta string, urlsDelUsuario []string) bool {
+	if rol == models.RolAdmin {
+		return true
+	}
+	fin := "/archivos/" + strings.TrimLeft(filepath.ToSlash(ruta), "/")
+	for _, u := range urlsDelUsuario {
+		if u != "" && strings.HasSuffix(u, fin) {
+			return true
+		}
+	}
+	return false
 }
 
 // Limites por carpeta, en bytes.
@@ -168,6 +212,9 @@ func (d *AlmacenEnDisco) Guardar(ctx context.Context, carpeta string, a Archivo,
 		return "", fmt.Errorf("el archivo supera el maximo de %d bytes", limite)
 	}
 
+	if carpetasPrivadas[carpeta] {
+		return d.urlBase + "/api/archivos/" + carpeta + "/" + nombre, nil
+	}
 	return d.urlBase + "/archivos/" + carpeta + "/" + nombre, nil
 }
 
@@ -176,7 +223,7 @@ func (d *AlmacenEnDisco) Guardar(ctx context.Context, carpeta string, a Archivo,
 func (d *AlmacenEnDisco) Abrir(ctx context.Context, ruta string) (io.ReadCloser, string, error) {
 	// Solo se sirven las carpetas de subida: la raiz guarda tambien datos
 	// internos, como el respaldo de la auditoria.
-	carpeta, _, _ := strings.Cut(strings.TrimLeft(filepath.ToSlash(ruta), "/"), "/")
+	carpeta := carpetaDe(ruta)
 	if _, ok := tiposPermitidos[carpeta]; !ok {
 		return nil, "", fmt.Errorf("carpeta no publica: %q", carpeta)
 	}

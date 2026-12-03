@@ -17,6 +17,18 @@ type Reporte struct {
 	Actividad string `json:"actividad"`
 	// Reportante es el nombre de quien abrio el reporte (solo en el panel admin).
 	Reportante string `json:"reportante,omitempty"`
+	// AsignadoID es el agente responsable (MID#64); vacio si nadie lo tomo.
+	AsignadoID string `json:"asignadoId,omitempty"`
+}
+
+// CambioReporte es una fila del historial de estados de un reporte (MID#64).
+type CambioReporte struct {
+	De      string `json:"de"`
+	A       string `json:"a"`
+	Quien   string `json:"quien"` // soporte | usuario
+	ActorID string `json:"actorId,omitempty"`
+	Motivo  string `json:"motivo,omitempty"`
+	Fecha   string `json:"fecha"`
 }
 
 // ResumenMensaje es el ultimo mensaje de un hilo, visto desde la lista.

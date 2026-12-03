@@ -238,7 +238,7 @@ func (s *Postulaciones) Crear(ctx context.Context, idEmpleado string, p Peticion
 	// El empleador se entera por su bandeja de avisos. Si el aviso falla la
 	// postulacion ya quedo hecha: solo se registra.
 	if s.avisos != nil {
-		if err := s.avisos.Crear(ctx, ofertas[0].IdEmpleador, "postulacion", "Nueva postulacion",
+		if err := s.avisos.Crear(ctx, ofertas[0].IdEmpleador, EvNuevaPostulacion, "Nueva postulacion",
 			"Alguien se postulo a tu oferta «"+ofertas[0].Titulo+"».", "/app/mis-ofertas"); err != nil {
 			slog.Warn("no se pudo avisar al empleador", "oferta", oferta, "error", err)
 		}
@@ -337,7 +337,22 @@ func (s *Postulaciones) Retirar(ctx context.Context, idEmpleado, idPostulacion s
 	if err != nil {
 		return err
 	}
-	return s.empleo.Fijar(ctx, "postulaciones/"+strconv.Itoa(id), map[string]any{"Activo": false, "IdEstado": idEstado})
+	if err := s.empleo.Fijar(ctx, "postulaciones/"+strconv.Itoa(id), map[string]any{"Activo": false, "IdEstado": idEstado}); err != nil {
+		return err
+	}
+	if s.avisos != nil && filas[0].IdOfertas != nil {
+		var ofertas []filaOferta
+		oo := &OpcionesUpstream{Query: map[string][]string{}}
+		oo.Query.Set("query", QueryBeego(map[string]string{"Id": strconv.Itoa(filas[0].IdOfertas.Id)}))
+		oo.Query.Set("limit", "1")
+		if err := s.empleo.Get(ctx, "ofertas", oo, &ofertas); err == nil && len(ofertas) > 0 {
+			if err := s.avisos.Crear(ctx, ofertas[0].IdEmpleador, EvPostulacionRetirada, "Postulacion retirada",
+				"Una candidata retiro su postulacion a «"+ofertas[0].Titulo+"».", "/app/mis-ofertas"); err != nil {
+				slog.Warn("no se pudo avisar el retiro", "postulacion", id, "error", err)
+			}
+		}
+	}
+	return nil
 }
 
 type erroresHV string

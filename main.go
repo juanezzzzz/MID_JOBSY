@@ -128,16 +128,19 @@ func configurar() error {
 	}
 
 	svcAuth := services.NuevoServicioAuth(cfg.JWTSecreto, cfg.JWTDuracion)
-	avisos := services.NuevoNotificaciones(usuarios, catSvc)
+	svcConfig := services.NuevoConfiguraciones(usuarios)
+	correo := services.NuevoCorreo(cfg)
+	avisos := services.NuevoNotificaciones(usuarios, catSvc).ConPreferencias(svcConfig)
 	svcOfertas := services.NuevoOfertas(empleo, catSvc)
 	svcEmpleados := services.NuevoEmpleados(core, empleo, catSvc).ConPrivacidad(usuarios)
 	svcPostulaciones := services.NuevoPostulaciones(empleo, catSvc).ConAvisos(avisos)
 	// El PSE simulado lleva a la pagina «Banco de pruebas» del front (MID#32).
-	svcPagos := services.NuevoPagos(tienda, catSvc, registroPago, monedero).ConPortalDemo(cfg.URLFront)
+	svcPagos := services.NuevoPagos(tienda, catSvc, registroPago, monedero).ConPortalDemo(cfg.URLFront).ConAvisos(avisos)
 	svcTienda := services.NuevoTienda(tienda, catSvc, svcPagos).ConAvisos(avisos)
 	svcPagos.ConReposicion(svcTienda.ReponerStock)
 	svcCuentas := services.NuevoCuentas(core, svcAuth).ConPerfil(services.NuevoPerfilRegistro(core, empleo, cat, catSvc)).
-		ConCorreo(services.NuevoCorreo(cfg), cfg.URLFront)
+		ConCorreo(correo, cfg.URLFront)
+	avisos.ConCorreo(correo, svcCuentas.CorreoDe)
 	auditoria = services.NuevaAuditoria(soporte, svcCuentas, filepath.Join(cfg.DirArchivos, ".auditoria", "pendiente.jsonl"))
 	servicios := &controllers.Servicios{
 		Cfg:              cfg,
@@ -151,17 +154,16 @@ func configurar() error {
 		Tienda:           svcTienda,
 		Pagos:            svcPagos,
 		Monedero:         monedero,
-		Suscripciones:    services.NuevoSuscripciones(susc, catSvc),
-		Soporte:          services.NuevoSoporte(soporte, catSvc).ConUsuarios(core),
+		Suscripciones:    services.NuevoSuscripciones(susc, catSvc).ConAvisos(avisos),
+		Soporte:          services.NuevoSoporte(soporte, catSvc).ConUsuarios(core).ConAvisos(avisos),
 		Admin:            services.NuevoAdmin(tienda, core, catSvc, svcTienda).ConEmpleo(empleo),
 		Auditoria:        auditoria,
 		Contrataciones:   services.NuevoContrataciones(empleo, catSvc, svcPagos).ConAvisos(avisos).ConUsuarios(core),
-		Resenas:          services.NuevoResenas(empleo, catSvc),
+		Resenas:          services.NuevoResenas(empleo, catSvc).ConAvisos(avisos),
 		Notificaciones:   avisos,
-		Configuraciones:  services.NuevoConfiguraciones(usuarios),
+		Configuraciones:  svcConfig,
 		Guardados:        services.NuevoGuardados(usuarios, svcEmpleados),
 		ResenasProductos: services.NuevoResenasProductos(tienda, svcTienda, svcCuentas),
-		Boletin:          services.NuevoBoletin(usuarios),
 		Almacen:          almacenArchivos,
 		Carrito:          services.NuevoCarrito(tienda, catSvc),
 		MetodosGuardados: services.NuevoMetodosGuardados(tienda, catSvc),

@@ -2,6 +2,8 @@ package services
 
 import (
 	"context"
+	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +19,13 @@ import (
 type Suscripciones struct {
 	susc     *ClienteUpstream
 	catalogo *Catalogo
+	avisos   *Notificaciones
+}
+
+// ConAvisos avisa al activar un plan (MID#61).
+func (s *Suscripciones) ConAvisos(n *Notificaciones) *Suscripciones {
+	s.avisos = n
+	return s
 }
 
 // NuevoSuscripciones crea el servicio de suscripciones sobre su upstream y el
@@ -35,13 +44,31 @@ type filaPlan struct {
 }
 
 type filaSuscripcion struct {
-	Id         int         `json:"Id"`
-	IdUsuarios int         `json:"IdUsuarios"`
-	IdPlanes   *refAnidada `json:"IdPlanes"`
-	IdEstado   int         `json:"IdEstado"`
-	InicioEn   string      `json:"InicioEn"`
-	FinEn      string      `json:"FinEn"`
-	Activo     bool        `json:"Activo"`
+	Id          int         `json:"Id"`
+	IdUsuarios  int         `json:"IdUsuarios"`
+	IdPlanes    *refAnidada `json:"IdPlanes"`
+	IdEstado    int         `json:"IdEstado"`
+	InicioEn    string      `json:"InicioEn"`
+	FinEn       string      `json:"FinEn"`
+	AutoRenovar bool        `json:"AutoRenovar"`
+	Activo      bool        `json:"Activo"`
+}
+
+// vigencia aplica la regla demo de MID#33 a una suscripcion activa: el cobro
+// ficticio siempre se aprueba, asi que con auto-renovacion se corre el fin
+// de mes en mes hasta pasar ahora; sin ella, vencida. cambio dice si hay que
+// guardar algo.
+func vigencia(fin time.Time, autoRenovar bool, ahora time.Time) (nuevoFin time.Time, vencida, cambio bool) {
+	if ahora.Before(fin) {
+		return fin, false, false
+	}
+	if !autoRenovar {
+		return fin, true, true
+	}
+	for !ahora.Before(fin) {
+		fin = fin.AddDate(0, 1, 0)
+	}
+	return fin, false, true
 }
 
 // tierDesdeNombre deduce el nivel del plan, que la base no guarda como tal
@@ -129,6 +156,23 @@ func (s *Suscripciones) Mia(ctx context.Context, idUsuario string) (*models.Susc
 	}
 
 	f := filas[0]
+	// Activo no basta: un plan con FinEn pasado se renueva o vence al leerlo,
+	// para que el perfil y el cobro vean el mismo estado.
+	if fin, err := time.Parse(time.RFC3339, f.FinEn); err == nil {
+		nuevoFin, vencida, cambio := vigencia(fin, f.AutoRenovar, time.Now().UTC())
+		switch {
+		case vencida:
+			if err := s.terminar(ctx, f.Id, "expirada"); err != nil {
+				return nil, err
+			}
+			return nil, nil
+		case cambio:
+			f.FinEn = nuevoFin.Format(time.RFC3339)
+			if err := s.susc.Fijar(ctx, "usuarios_suscripciones/"+strconv.Itoa(f.Id), map[string]any{"FinEn": f.FinEn}); err != nil {
+				return nil, err
+			}
+		}
+	}
 	idPlan := ""
 	if f.IdPlanes != nil {
 		idPlan = strconv.Itoa(f.IdPlanes.Id)
@@ -140,13 +184,17 @@ func (s *Suscripciones) Mia(ctx context.Context, idUsuario string) (*models.Susc
 		Activa:          f.Activo,
 		FechaInicio:     f.InicioEn,
 		FechaRenovacion: f.FinEn,
+		AutoRenovar:     f.AutoRenovar,
+		Demo:            true,
 	}, nil
 }
 
 // Suscribir da de alta una suscripcion mensual.
 //
-// No hay cobro: el sistema no tiene pasarela de pago. Queda registrada la
-// suscripcion y el cobro es deuda pendiente.
+// Modo demo: no hay cobro real y el ficticio siempre se aprueba. Se renueva
+// sola cada mes (ver vigencia). Cambiar de plan crea la nueva y despues
+// cierra la anterior; si el cierre falla se deshace la nueva, asi que nunca
+// quedan dos activas ni se pierde la anterior.
 func (s *Suscripciones) Suscribir(ctx context.Context, idUsuario, idPlan string) (*models.Suscripcion, error) {
 	usuario, err := IDNumerico(idUsuario)
 	if err != nil {
@@ -168,10 +216,13 @@ func (s *Suscripciones) Suscribir(ctx context.Context, idUsuario, idPlan string)
 		return nil, models.NoEncontrado("ese plan")
 	}
 
-	// Cerrar la suscripcion anterior antes de abrir otra: dos activas a la vez
-	// harian ambiguo que plan rige.
-	if previa, err := s.Mia(ctx, idUsuario); err == nil && previa != nil {
-		_ = s.cerrar(ctx, previa.ID, usuario)
+	// Sin saber cual es la vigente no se puede garantizar una sola activa.
+	previa, err := s.Mia(ctx, idUsuario)
+	if err != nil {
+		return nil, err
+	}
+	if previa != nil && previa.PlanID == strconv.Itoa(plan) {
+		return previa, nil // reintento o doble clic: ya tiene ese plan
 	}
 
 	idEstado, err := s.catalogo.IDEstado(ctx, "suscripcion", "activa")
@@ -192,9 +243,24 @@ func (s *Suscripciones) Suscribir(ctx context.Context, idUsuario, idPlan string)
 	}
 	var creada filaSuscripcion
 	if err := s.susc.Post(ctx, "usuarios_suscripciones", cuerpo, &creada); err != nil {
-		return nil, err
+		return nil, err // la anterior sigue intacta
+	}
+	if previa != nil {
+		idPrevia, _ := strconv.Atoi(previa.ID)
+		if err := s.terminar(ctx, idPrevia, "cancelada"); err != nil {
+			if errDeshacer := s.terminar(ctx, creada.Id, "cancelada"); errDeshacer != nil {
+				slog.Error("cambio de plan a medias: dos suscripciones activas", "usuario", usuario, "nueva", creada.Id, "error", errDeshacer)
+			}
+			return nil, models.Upstream("suscripciones", fmt.Errorf("no se pudo cerrar el plan anterior: %w", err))
+		}
 	}
 
+	if s.avisos != nil {
+		if err := s.avisos.Crear(ctx, usuario, EvSuscripcion, "Plan activado",
+			"Tu plan "+planes[0].Nombre+" esta activo (cobro de demostracion).", "/app/planes"); err != nil {
+			slog.Warn("no se pudo avisar la suscripcion", "usuario", usuario, "error", err)
+		}
+	}
 	return &models.Suscripcion{
 		ID:              strconv.Itoa(creada.Id),
 		UsuarioID:       idUsuario,
@@ -202,17 +268,15 @@ func (s *Suscripciones) Suscribir(ctx context.Context, idUsuario, idPlan string)
 		Activa:          true,
 		FechaInicio:     ahora.Format(time.RFC3339),
 		FechaRenovacion: ahora.AddDate(0, 1, 0).Format(time.RFC3339),
+		AutoRenovar:     true,
+		Demo:            true,
 	}, nil
 }
 
-// cerrar marca como terminada una suscripcion activa del usuario, para poder
-// dar de alta otra sin dejar dos vigentes a la vez.
-func (s *Suscripciones) cerrar(ctx context.Context, idSuscripcion string, usuario int) error {
-	id, err := IDNumerico(idSuscripcion)
-	if err != nil {
-		return err
-	}
-	idEstado, err := s.catalogo.IDEstado(ctx, "suscripcion", "cancelada")
+// terminar deja inactiva una suscripcion con el estado dado (cancelada o
+// expirada).
+func (s *Suscripciones) terminar(ctx context.Context, id int, estado string) error {
+	idEstado, err := s.catalogo.IDEstado(ctx, "suscripcion", estado)
 	if err != nil {
 		return err
 	}

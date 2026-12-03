@@ -2,6 +2,8 @@ package services
 
 import (
 	"context"
+	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,6 +18,23 @@ type Soporte struct {
 	soporte  *ClienteUpstream
 	catalogo *Catalogo
 	core     *ClienteUpstream
+	avisos   *Notificaciones
+}
+
+// ConAvisos avisa a quien reporto de las respuestas y cambios de estado (MID#61).
+func (s *Soporte) ConAvisos(n *Notificaciones) *Soporte {
+	s.avisos = n
+	return s
+}
+
+// avisarReportante deja el aviso; si falla solo se registra.
+func (s *Soporte) avisarReportante(ctx context.Context, rep *filaReporte, titulo, cuerpo string) {
+	if s.avisos == nil || rep == nil {
+		return
+	}
+	if err := s.avisos.Crear(ctx, rep.IdUsuarios, EvReporte, titulo, cuerpo, "/app/reportes/"+strconv.Itoa(rep.Id)); err != nil {
+		slog.Warn("no se pudo avisar al reportante", "reporte", rep.Id, "error", err)
+	}
 }
 
 // ConUsuarios permite poner en el panel admin el nombre de quien reporta en
@@ -38,6 +57,7 @@ type filaReporte struct {
 	Descripcion string `json:"Descripcion"`
 	ArchivoUrl  string `json:"ArchivoUrl"`
 	IdEstado    int    `json:"IdEstado"`
+	IdAsignado  *int   `json:"IdAsignado"`
 	Activo      bool   `json:"Activo"`
 	CreadoEn    string `json:"CreadoEn"`
 }
@@ -144,26 +164,62 @@ func (s *Soporte) aDominio(ctx context.Context, f filaReporte) models.Reporte {
 		Estado:       estado,
 		ReportanteID: strconv.Itoa(f.IdUsuarios),
 		Fecha:        f.CreadoEn,
+		AsignadoID:   asignado(f),
 	}
+}
+
+func asignado(f filaReporte) string {
+	if f.IdAsignado == nil {
+		return ""
+	}
+	return strconv.Itoa(*f.IdAsignado)
 }
 
 // Los estados de reporte no coinciden entre capas:
 //
-//	base:  abierto, en_revision, respondido, cerrado
-//	front: abierto, en_proceso,  resuelto,   cerrado
+//	base:  abierto, en_revision, respondido, resuelto, cerrado
+//	front: abierto, en_proceso,  en_proceso, resuelto, cerrado
 //
-// La base describe 'cerrado' como "caso resuelto y cerrado", asi que los dos
-// finales del frontend van a esa misma fila y al leer salen como 'resuelto'.
 // 'respondido' (soporte ya contesto) es para el frontend un caso en proceso.
+// Antes de MID#64 'resuelto' y 'cerrado' se guardaban igual.
 func estadoReporteAFront(base string) string {
 	switch base {
 	case "en_revision", "respondido":
 		return "en_proceso"
-	case "cerrado":
-		return "resuelto"
+	case "resuelto", "cerrado":
+		return base
 	default:
 		return "abierto"
 	}
+}
+
+// transicionesReporte es la maquina de estados que puede aplicar soporte
+// (MID#64). El valor dice si el cambio exige motivo: volver atras, dar por
+// resuelto o cerrar sin haber respondido.
+//
+//	abierto -> en_revision -> respondido -> resuelto -> cerrado
+var transicionesReporte = map[string]map[string]bool{
+	"abierto":     {"en_revision": false, "resuelto": true, "cerrado": true},
+	"en_revision": {"abierto": true, "resuelto": true, "cerrado": true},
+	"respondido":  {"en_revision": false, "abierto": true, "resuelto": false, "cerrado": false},
+	"resuelto":    {"cerrado": false, "abierto": true},
+	"cerrado":     {"abierto": true},
+}
+
+// diasReapertura es el plazo en que quien reporto reabre un caso resuelto
+// escribiendo de nuevo. Un caso cerrado solo lo reabre soporte, con motivo.
+const diasReapertura = 7
+
+// validarTransicionReporte comprueba el cambio y el motivo.
+func validarTransicionReporte(desde, hacia, motivo string) error {
+	exige, ok := transicionesReporte[desde][hacia]
+	if !ok {
+		return models.Conflicto("Un reporte «" + estadoReporteAFront(desde) + "» no puede pasar a «" + estadoReporteAFront(hacia) + "».")
+	}
+	if exige && len([]rune(strings.TrimSpace(motivo))) < 5 {
+		return models.Validacion("Este cambio exige un motivo.").ConCampo("motivo", "Explica el motivo (minimo 5 caracteres).")
+	}
+	return ValidarTexto("motivo", "El motivo", motivo, 0, 500)
 }
 
 // estadoReporteABase traduce el estado que usa el front al nombre que espera
@@ -175,7 +231,7 @@ func estadoReporteABase(front string) (string, error) {
 	case "en_proceso":
 		return "en_revision", nil
 	case "resuelto", "cerrado":
-		return "cerrado", nil
+		return front, nil
 	default:
 		return "", models.Validacion("Estado no valido: "+front).ConCampo("estado", "Usa abierto, en_proceso, resuelto o cerrado.")
 	}
@@ -355,8 +411,12 @@ func (s *Soporte) Responder(ctx context.Context, idUsuario, idReporte, texto str
 	if err != nil {
 		return nil, err
 	}
-	if s.estaCerrado(ctx, rep) {
+	actual, _ := s.catalogo.EstadoDesdeID(ctx, rep.IdEstado)
+	if actual == "cerrado" {
 		return nil, models.Conflicto("Este reporte esta cerrado. Abre uno nuevo si necesitas algo mas.")
+	}
+	if actual == "resuelto" && !s.reabrible(ctx, rep.Id, time.Now()) {
+		return nil, models.Conflicto(fmt.Sprintf("Pasaron mas de %d dias desde que se resolvio. Abre un reporte nuevo.", diasReapertura))
 	}
 
 	cuerpo := map[string]any{
@@ -371,9 +431,15 @@ func (s *Soporte) Responder(ctx context.Context, idUsuario, idReporte, texto str
 		return nil, err
 	}
 
-	// Si soporte ya habia contestado, la nueva pregunta lo devuelve a la cola.
-	if n, err := s.catalogo.EstadoDesdeID(ctx, rep.IdEstado); err == nil && n == "respondido" {
-		if err := s.fijarEstadoBase(ctx, rep, "en_revision"); err != nil {
+	// Si soporte ya habia contestado, la nueva pregunta lo devuelve a la cola;
+	// en un caso resuelto, lo reabre.
+	switch actual {
+	case "respondido":
+		if err := s.cambiar(ctx, rep, "en_revision", usuario, "Nuevo mensaje del usuario"); err != nil {
+			return nil, err
+		}
+	case "resuelto":
+		if err := s.cambiar(ctx, rep, "abierto", usuario, "Reabierto por el usuario"); err != nil {
 			return nil, err
 		}
 	}
@@ -416,13 +482,6 @@ func (s *Soporte) reporte(ctx context.Context, idReporte int) (*filaReporte, err
 	return &filas[0], nil
 }
 
-// estaCerrado indica si el reporte esta en estado "cerrado" (para no permitir
-// mas mensajes sobre el).
-func (s *Soporte) estaCerrado(ctx context.Context, r *filaReporte) bool {
-	n, err := s.catalogo.EstadoDesdeID(ctx, r.IdEstado)
-	return err == nil && n == "cerrado"
-}
-
 // partirAsunto separa la primera linea como asunto.
 func partirAsunto(desc string) (string, string) {
 	desc = strings.TrimSpace(desc)
@@ -453,10 +512,14 @@ func partirAsunto(desc string) (string, string) {
 // frontend.
 
 // Todos devuelve los reportes activos de todos los usuarios.
-func (s *Soporte) Todos(ctx context.Context) ([]models.Reporte, error) {
+func (s *Soporte) Todos(ctx context.Context, asignadoA int) ([]models.Reporte, error) {
 	var filas []filaReporte
+	filtro := map[string]string{"Activo": "true"}
+	if asignadoA > 0 {
+		filtro["IdAsignado"] = strconv.Itoa(asignadoA) // «mis reportes» (MID#64)
+	}
 	o := &OpcionesUpstream{Query: map[string][]string{}}
-	o.Query.Set("query", QueryBeego(map[string]string{"Activo": "true"}))
+	o.Query.Set("query", QueryBeego(filtro))
 	o.Query.Set("limit", "500")
 	o.Query.Set("sortby", "Id")
 	o.Query.Set("order", "desc")
@@ -579,7 +642,7 @@ func (s *Soporte) ResponderComoSoporte(ctx context.Context, idAgente, idReporte,
 	if err != nil {
 		return nil, err
 	}
-	if s.estaCerrado(ctx, rep) {
+	if n, _ := s.catalogo.EstadoDesdeID(ctx, rep.IdEstado); n == "cerrado" {
 		return nil, models.Conflicto("El reporte esta cerrado. Reabrelo antes de responder.")
 	}
 
@@ -594,9 +657,10 @@ func (s *Soporte) ResponderComoSoporte(ctx context.Context, idAgente, idReporte,
 		return nil, err
 	}
 
-	if err := s.fijarEstadoBase(ctx, rep, "respondido"); err != nil {
+	if err := s.cambiar(ctx, rep, "respondido", agente, ""); err != nil {
 		return nil, err
 	}
+	s.avisarReportante(ctx, rep, "Soporte respondio tu reporte", "Tienes una respuesta nueva en tu reporte #"+strconv.Itoa(rep.Id)+".")
 	return &models.MensajeReporte{
 		ID:    strconv.Itoa(creado.Id),
 		Autor: "soporte",
@@ -606,8 +670,14 @@ func (s *Soporte) ResponderComoSoporte(ctx context.Context, idAgente, idReporte,
 	}, nil
 }
 
-// CambiarEstado aplica un estado del vocabulario del frontend.
-func (s *Soporte) CambiarEstado(ctx context.Context, idReporte, estado string) (*models.Reporte, error) {
+// CambiarEstado aplica un estado del vocabulario del frontend segun la
+// maquina de estados, deja al agente como responsable si no habia, registra
+// el cambio en el historial y avisa a quien reporto.
+func (s *Soporte) CambiarEstado(ctx context.Context, idAgente, idReporte, estado, motivo string) (*models.Reporte, error) {
+	agente, err := IDNumerico(idAgente)
+	if err != nil {
+		return nil, err
+	}
 	id, err := IDNumerico(idReporte)
 	if err != nil {
 		return nil, err
@@ -620,31 +690,62 @@ func (s *Soporte) CambiarEstado(ctx context.Context, idReporte, estado string) (
 	if err != nil {
 		return nil, err
 	}
-	if err := s.fijarEstadoBase(ctx, rep, base); err != nil {
+	actual, err := s.catalogo.EstadoDesdeID(ctx, rep.IdEstado)
+	if err != nil {
 		return nil, err
 	}
+	if actual == base {
+		r := s.aDominio(ctx, *rep)
+		return &r, nil
+	}
+	if err := validarTransicionReporte(actual, base, motivo); err != nil {
+		return nil, err
+	}
+	if err := s.cambiar(ctx, rep, base, agente, motivo); err != nil {
+		return nil, err
+	}
+	texto := "Tu reporte #" + strconv.Itoa(id) + " ahora esta «" + strings.ReplaceAll(estadoReporteAFront(base), "_", " ") + "»."
+	if strings.TrimSpace(motivo) != "" {
+		texto += " Motivo: " + strings.TrimSpace(motivo)
+	}
+	s.avisarReportante(ctx, rep, "Tu reporte cambio de estado", texto)
 	r := s.aDominio(ctx, *rep)
 	return &r, nil
 }
 
-// Retirar oculta un reporte. No se borra: el hilo es el rastro de la
-// atencion prestada.
-func (s *Soporte) Retirar(ctx context.Context, idReporte string) error {
+// Retirar oculta un reporte con motivo obligatorio. No se borra: el hilo es
+// el rastro de la atencion prestada, y el retiro queda en el historial.
+func (s *Soporte) Retirar(ctx context.Context, idAgente, idReporte, motivo string) error {
+	agente, err := IDNumerico(idAgente)
+	if err != nil {
+		return err
+	}
 	id, err := IDNumerico(idReporte)
 	if err != nil {
+		return err
+	}
+	if len([]rune(strings.TrimSpace(motivo))) < 5 {
+		return models.Validacion("Retirar un reporte exige un motivo.").ConCampo("motivo", "Explica el motivo (minimo 5 caracteres).")
+	}
+	if err := ValidarTexto("motivo", "El motivo", motivo, 5, 500); err != nil {
 		return err
 	}
 	rep, err := s.reporte(ctx, id)
 	if err != nil {
 		return err
 	}
+	actual, _ := s.catalogo.EstadoDesdeID(ctx, rep.IdEstado)
 	rep.Activo = false
-	return s.guardar(ctx, rep)
+	if err := s.guardar(ctx, rep); err != nil {
+		return err
+	}
+	s.registrarCambio(ctx, rep.Id, actual, "retirado", agente, motivo)
+	return nil
 }
 
-// fijarEstadoBase cambia el estado del reporte al identificado por nombre
-// (resolviendo su id en el catalogo) y lo guarda.
-func (s *Soporte) fijarEstadoBase(ctx context.Context, rep *filaReporte, nombre string) error {
+// cambiar lleva el reporte al estado base (por nombre), asigna responsable
+// si el actor es soporte y no habia, y deja la fila de historial.
+func (s *Soporte) cambiar(ctx context.Context, rep *filaReporte, nombre string, actor int, motivo string) error {
 	idEstado, err := s.catalogo.IDEstado(ctx, "reporte", nombre)
 	if err != nil {
 		return err
@@ -652,14 +753,117 @@ func (s *Soporte) fijarEstadoBase(ctx context.Context, rep *filaReporte, nombre 
 	if rep.IdEstado == idEstado {
 		return nil
 	}
+	anterior, _ := s.catalogo.EstadoDesdeID(ctx, rep.IdEstado)
 	rep.IdEstado = idEstado
-	return s.guardar(ctx, rep)
+	if rep.IdAsignado == nil && actor != rep.IdUsuarios {
+		rep.IdAsignado = &actor
+	}
+	if err := s.guardar(ctx, rep); err != nil {
+		return err
+	}
+	s.registrarCambio(ctx, rep.Id, anterior, nombre, actor, motivo)
+	return nil
 }
 
-// guardar escribe el estado y la vigencia del reporte.
+// registrarCambio escribe el historial despues del cambio: sin transacciones
+// entre servicios, un fallo aqui solo se registra (el cambio ya se hizo).
+func (s *Soporte) registrarCambio(ctx context.Context, idReporte int, de, a string, actor int, motivo string) {
+	if err := s.soporte.Post(ctx, "reporte_historial", map[string]any{
+		"IdReportes": idReporte, "EstadoAnterior": de, "EstadoNuevo": a,
+		"IdActor": actor, "Motivo": strings.TrimSpace(motivo),
+	}, nil); err != nil {
+		slog.Error("cambio de reporte sin historial", "reporte", idReporte, "de", de, "a", a, "actor", actor, "error", err)
+	}
+}
+
+type filaHistorial struct {
+	Id             int    `json:"Id"`
+	EstadoAnterior string `json:"EstadoAnterior"`
+	EstadoNuevo    string `json:"EstadoNuevo"`
+	IdActor        int    `json:"IdActor"`
+	Motivo         string `json:"Motivo"`
+	CreadoEn       string `json:"CreadoEn"`
+}
+
+func (s *Soporte) filasHistorial(ctx context.Context, idReporte int) ([]filaHistorial, error) {
+	var filas []filaHistorial
+	o := &OpcionesUpstream{Query: map[string][]string{}}
+	o.Query.Set("query", "IdReportes:"+strconv.Itoa(idReporte))
+	err := s.soporte.Get(ctx, "reporte_historial", o, &filas)
+	return filas, err
+}
+
+// reabrible: el ultimo paso a «resuelto» fue hace menos de diasReapertura.
+func (s *Soporte) reabrible(ctx context.Context, idReporte int, ahora time.Time) bool {
+	filas, err := s.filasHistorial(ctx, idReporte)
+	if err != nil {
+		return false
+	}
+	for i := len(filas) - 1; i >= 0; i-- {
+		if filas[i].EstadoNuevo == "resuelto" {
+			t, err := parsearFecha(filas[i].CreadoEn)
+			return err == nil && ahora.Sub(t) < diasReapertura*24*time.Hour
+		}
+	}
+	return false
+}
+
+func parsearFecha(v string) (time.Time, error) {
+	if t, err := time.Parse(time.RFC3339, v); err == nil {
+		return t, nil
+	}
+	return time.Parse("2006-01-02T15:04:05", strings.TrimSuffix(v, "Z"))
+}
+
+// Historial devuelve los cambios de estado del reporte. Con idUsuario (no
+// admin) exige que el reporte sea suyo; quien cambio se muestra como
+// «soporte» o «usuario».
+func (s *Soporte) Historial(ctx context.Context, idUsuario string, admin bool, idReporte string) ([]models.CambioReporte, error) {
+	id, err := IDNumerico(idReporte)
+	if err != nil {
+		return nil, err
+	}
+	var rep *filaReporte
+	if admin {
+		rep, err = s.reporte(ctx, id)
+	} else {
+		u, e := IDNumerico(idUsuario)
+		if e != nil {
+			return nil, e
+		}
+		rep, err = s.exigirPropietario(ctx, u, id)
+	}
+	if err != nil {
+		return nil, err
+	}
+	filas, err := s.filasHistorial(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]models.CambioReporte, 0, len(filas))
+	for _, f := range filas {
+		quien := "soporte"
+		if f.IdActor == rep.IdUsuarios {
+			quien = "usuario"
+		}
+		hacia := f.EstadoNuevo
+		if hacia != "retirado" {
+			hacia = estadoReporteAFront(hacia)
+		}
+		c := models.CambioReporte{De: estadoReporteAFront(f.EstadoAnterior), A: hacia, Quien: quien, Motivo: f.Motivo, Fecha: f.CreadoEn}
+		if admin {
+			c.ActorID = strconv.Itoa(f.IdActor)
+		}
+		out = append(out, c)
+	}
+	return out, nil
+}
+
+// guardar escribe el estado, el responsable y la vigencia del reporte.
 func (s *Soporte) guardar(ctx context.Context, rep *filaReporte) error {
-	return s.soporte.Fijar(ctx, "reportes/"+strconv.Itoa(rep.Id), map[string]any{
-		"IdEstado": rep.IdEstado,
-		"Activo":   rep.Activo,
-	})
+	cambios := map[string]any{"IdEstado": rep.IdEstado, "Activo": rep.Activo}
+	if rep.IdAsignado != nil {
+		cambios["IdAsignado"] = *rep.IdAsignado
+	}
+	return s.soporte.Fijar(ctx, "reportes/"+strconv.Itoa(rep.Id), cambios)
 }
