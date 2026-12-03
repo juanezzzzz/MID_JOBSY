@@ -66,6 +66,22 @@ func (c *SoporteController) MensajesReporte() {
 	c.Responder(http.StatusOK, items)
 }
 
+// HistorialReporte devuelve los cambios de estado de un reporte propio.
+// GET /api/soporte/reportes/:id/historial.
+func (c *SoporteController) HistorialReporte() {
+	id, err := c.UsuarioActual()
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	items, err := svc.Soporte.Historial(c.Contexto(), id, false, c.ParamID())
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	c.Responder(http.StatusOK, items)
+}
+
 // ResponderReporte agrega un mensaje del usuario a su propio reporte y
 // responde 201. POST /api/soporte/reportes/:id/mensajes.
 func (c *SoporteController) ResponderReporte() {

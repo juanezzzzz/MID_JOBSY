@@ -127,6 +127,7 @@ func init() {
 
 	beego.Router("/api/soporte/reportes", &controllers.SoporteController{}, "get:MisReportes;post:CrearReporte")
 	beego.Router("/api/soporte/reportes/:id/mensajes", &controllers.SoporteController{}, "get:MensajesReporte;post:ResponderReporte")
+	beego.Router("/api/soporte/reportes/:id/historial", &controllers.SoporteController{}, "get:HistorialReporte")
 
 	// ---- Administracion ----
 	beego.Router("/api/tienda/admin/estadisticas", &controllers.AdminTiendaController{}, "get:Estadisticas")
@@ -150,4 +151,5 @@ func init() {
 	beego.Router("/api/soporte/admin/reportes/:id", &controllers.AdminSoporteController{}, "delete:Retirar")
 	beego.Router("/api/soporte/admin/reportes/:id/mensajes", &controllers.AdminSoporteController{}, "get:Mensajes;post:ResponderComoSoporte")
 	beego.Router("/api/soporte/admin/reportes/:id/estado", &controllers.AdminSoporteController{}, "put:CambiarEstado")
+	beego.Router("/api/soporte/admin/reportes/:id/historial", &controllers.AdminSoporteController{}, "get:Historial")
 }

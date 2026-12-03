@@ -254,7 +254,12 @@ type AdminSoporteController struct {
 // Reportes lista los reportes de todos los usuarios.
 // GET /api/soporte/admin/reportes.
 func (c *AdminSoporteController) Reportes() {
-	items, err := svc.Soporte.Todos(c.Contexto())
+	asignado := 0
+	if c.GetString("asignado") == "yo" {
+		id, _ := c.UsuarioActual()
+		asignado, _ = strconv.Atoi(id)
+	}
+	items, err := svc.Soporte.Todos(c.Contexto(), asignado)
 	if err != nil {
 		c.Fallo(err)
 		return
@@ -297,17 +302,24 @@ func (c *AdminSoporteController) ResponderComoSoporte() {
 	c.Responder(http.StatusCreated, m)
 }
 
-// CambiarEstado mueve el reporte :id a otro estado (abierto, en_revision,
-// cerrado...). PUT /api/soporte/admin/reportes/:id/estado.
+// CambiarEstado mueve el reporte :id a otro estado segun la maquina de
+// estados; volver atras o cerrar sin responder exige motivo (MID#64).
+// PUT /api/soporte/admin/reportes/:id/estado con {"estado","motivo"}.
 func (c *AdminSoporteController) CambiarEstado() {
+	agente, err := c.UsuarioActual()
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
 	var p struct {
 		Estado string `json:"estado"`
+		Motivo string `json:"motivo"`
 	}
 	if err := c.LeerJSON(&p); err != nil {
 		c.Fallo(err)
 		return
 	}
-	rep, err := svc.Soporte.CambiarEstado(c.Contexto(), c.ParamID(), p.Estado)
+	rep, err := svc.Soporte.CambiarEstado(c.Contexto(), agente, c.ParamID(), p.Estado, p.Motivo)
 	if err != nil {
 		c.Fallo(err)
 		return
@@ -315,14 +327,30 @@ func (c *AdminSoporteController) CambiarEstado() {
 	c.Responder(http.StatusOK, rep)
 }
 
-// Retirar elimina (desactiva) el reporte :id. Responde 204.
-// DELETE /api/soporte/admin/reportes/:id.
+// Retirar oculta el reporte :id con motivo obligatorio. Responde 204.
+// DELETE /api/soporte/admin/reportes/:id?motivo=...
 func (c *AdminSoporteController) Retirar() {
-	if err := svc.Soporte.Retirar(c.Contexto(), c.ParamID()); err != nil {
+	agente, err := c.UsuarioActual()
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	if err := svc.Soporte.Retirar(c.Contexto(), agente, c.ParamID(), c.GetString("motivo")); err != nil {
 		c.Fallo(err)
 		return
 	}
 	c.SinContenido()
+}
+
+// Historial devuelve los cambios de estado del reporte :id.
+// GET /api/soporte/admin/reportes/:id/historial.
+func (c *AdminSoporteController) Historial() {
+	items, err := svc.Soporte.Historial(c.Contexto(), "", true, c.ParamID())
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	c.Responder(http.StatusOK, items)
 }
 
 // AdminDocumentosController revisa los documentos de verificacion (MID#37).
