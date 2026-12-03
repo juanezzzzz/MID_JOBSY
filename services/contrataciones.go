@@ -25,6 +25,10 @@ type Contrataciones struct {
 	pagos    *Pagos
 	avisos   *Notificaciones
 	core     *ClienteUpstream
+
+	// cerrojos serializa los cambios de estado de una misma contratacion y
+	// el contador de trabajos de un mismo empleado.
+	cerrojos Cerrojos
 }
 
 // ConAvisos activa la notificacion al empleado cuando lo contratan.
@@ -44,6 +48,7 @@ func (s *Contrataciones) ConUsuarios(core *ClienteUpstream) *Contrataciones {
 // que no se pueda leer se deja vacio: son datos de presentacion.
 func (s *Contrataciones) completar(ctx context.Context, cs []models.Contratacion) {
 	titulos := map[string]string{}
+	periodos := map[string]models.PeriodoPago{}
 	nombres := map[string]string{}
 	for i := range cs {
 		cs[i].ContraparteID = cs[i].EmpleadoID
@@ -65,6 +70,7 @@ func (s *Contrataciones) completar(ctx context.Context, cs []models.Contratacion
 			if err := s.empleo.Get(ctx, "ofertas", o, &filas); err == nil && len(filas) > 0 {
 				mu.Lock()
 				titulos[id] = filas[0].Titulo
+				periodos[id] = PeriodoDe(filas[0].PeriodoPago)
 				mu.Unlock()
 			}
 			return nil
@@ -90,19 +96,20 @@ func (s *Contrataciones) completar(ctx context.Context, cs []models.Contratacion
 	_ = EnParalelo(tareas...)
 	for i := range cs {
 		cs[i].Titulo = titulos[cs[i].OfertaID]
+		cs[i].PeriodoPago = periodos[cs[i].OfertaID]
 		cs[i].Contraparte = nombres[cs[i].ContraparteID]
 	}
 }
 
 // validarServicio aplica las reglas comunes a toda contratacion: direccion
 // real, fecha desde hoy, hora HH:MM, entre 1 y 12 horas y una tarifa
-// razonable. La fecha vacia toma hoy, y la hora de fin es opcional.
-func validarServicio(direccion, fecha, hora, horaFin string, horas, tarifa float64, descripcion, nota string) error {
+// razonable para su periodo. La fecha vacia toma hoy, y la hora de fin es opcional.
+func validarServicio(direccion, fecha, hora, horaFin string, horas, tarifa float64, periodo models.PeriodoPago, descripcion, nota string) error {
 	errs := []error{
 		ValidarDireccion("direccion", direccion),
 		ValidarHora("horaInicio", hora),
 		ValidarRango("duracionHoras", "La duracion", horas, HorasMin, HorasMax),
-		ValidarTarifa("tarifa", tarifa),
+		ValidarPago("tarifa", tarifa, periodo),
 		ValidarTexto("descripcion", "La descripcion", descripcion, 0, 500),
 		ValidarTexto("nota", "La nota", nota, 0, 500),
 	}
@@ -276,10 +283,6 @@ func (s *Contrataciones) Crear(ctx context.Context, idEmpleador string, p Petici
 		return nil, models.Validacion("Identificador de postulacion invalido.").
 			ConCampo("postulacionId", "Invalido.")
 	}
-	if err := validarServicio(p.Direccion, p.FechaInicio, p.HoraInicio, p.HoraFin, p.DuracionHoras, p.Tarifa, p.Descripcion, p.Nota); err != nil {
-		return nil, err
-	}
-
 	var posts []filaPostulacion
 	o := &OpcionesUpstream{Query: map[string][]string{}}
 	o.Query.Set("query", QueryBeego(map[string]string{"Id": strconv.Itoa(idPost)}))
@@ -293,6 +296,11 @@ func (s *Contrataciones) Crear(ctx context.Context, idEmpleador string, p Petici
 	post := posts[0]
 	if post.IdOfertas == nil {
 		return nil, models.Upstream("empleo", errPostSinOferta)
+	}
+	if actual, err := s.catalogo.EstadoDesdeID(ctx, post.IdEstado); err != nil {
+		return nil, err
+	} else if actual != "aceptado" && !puedePasar("postulacion", actual, "aceptado") {
+		return nil, models.Conflicto("Esa postulacion esta «" + actual + "»: ya no se puede contratar.")
 	}
 
 	var ofertas []filaOferta
@@ -309,6 +317,10 @@ func (s *Contrataciones) Crear(ctx context.Context, idEmpleador string, p Petici
 	// ajenas.
 	if ofertas[0].IdEmpleador != empleador {
 		return nil, models.Prohibido("Solo puedes contratar sobre tus propias ofertas.")
+	}
+	periodo := PeriodoDe(ofertas[0].PeriodoPago)
+	if err := validarServicio(p.Direccion, p.FechaInicio, p.HoraInicio, p.HoraFin, p.DuracionHoras, p.Tarifa, periodo, p.Descripcion, p.Nota); err != nil {
+		return nil, err
 	}
 
 	// Una postulacion se contrata una sola vez.
@@ -332,7 +344,11 @@ func (s *Contrataciones) Crear(ctx context.Context, idEmpleador string, p Petici
 	if fecha == "" {
 		fecha = time.Now().UTC().Format("2006-01-02")
 	}
-	total := p.Tarifa * p.DuracionHoras
+	// Por hora el total es tarifa x horas; por quincena o mes, el pago del periodo.
+	total := p.Tarifa
+	if periodo == models.PagoHora {
+		total = p.Tarifa * p.DuracionHoras
+	}
 
 	cuerpo := map[string]any{
 		"IdEmpleador":        empleador,
@@ -376,6 +392,7 @@ func (s *Contrataciones) Crear(ctx context.Context, idEmpleador string, p Petici
 		res.EmpleadoID = strconv.Itoa(post.IdEmpleado)
 	}
 	res.TotalEstimado = total
+	res.PeriodoPago = periodo
 	return &res, nil
 }
 
@@ -442,6 +459,20 @@ func (s *Contrataciones) Mias(ctx context.Context, idUsuario string) ([]models.C
 		return nil, err
 	}
 
+	// Las resenas que ya dejo el usuario: el Front no vuelve a ofrecer el boton.
+	var mias []filaResena
+	or := &OpcionesUpstream{Query: map[string][]string{}}
+	or.Query.Set("query", QueryBeego(map[string]string{"IdReviewer": strconv.Itoa(id), "Activo": "true"}))
+	or.Query.Set("limit", "1000")
+	resenada := map[int]bool{}
+	if err := s.empleo.Get(ctx, "resenas", or, &mias); err == nil {
+		for _, r := range mias {
+			if r.IdPostulaciones != nil {
+				resenada[r.IdPostulaciones.Id] = true
+			}
+		}
+	}
+
 	vistas := map[int]bool{}
 	out := make([]models.Contratacion, 0, len(comoEmpleador)+len(comoEmpleado))
 	for _, grupo := range [][]filaContratacion{comoEmpleador, comoEmpleado} {
@@ -452,6 +483,7 @@ func (s *Contrataciones) Mias(ctx context.Context, idUsuario string) ([]models.C
 			vistas[f.Id] = true
 			c := s.aDominio(ctx, f)
 			c.SoyEmpleador = f.IdEmpleador == id
+			c.YaResenada = f.IdPostulaciones != nil && resenada[f.IdPostulaciones.Id]
 			out = append(out, c)
 		}
 	}
@@ -532,6 +564,10 @@ func (s *Contrataciones) Finalizar(ctx context.Context, idUsuario, idContratacio
 	if err != nil {
 		return nil, err
 	}
+	// El estado se lee dentro del bloqueo: dos «finalizar» a la vez suman uno.
+	l := s.cerrojos.De("contratacion:" + strconv.Itoa(id))
+	l.Lock()
+	defer l.Unlock()
 
 	var filas []filaContratacion
 	o := &OpcionesUpstream{Query: map[string][]string{}}
@@ -546,6 +582,9 @@ func (s *Contrataciones) Finalizar(ctx context.Context, idUsuario, idContratacio
 	f := filas[0]
 	if f.IdEmpleador != usuario {
 		return nil, models.Prohibido("Solo el empleador puede dar por finalizado el servicio.")
+	}
+	if err := s.exigirTransicion(ctx, f.IdEstado, "completada"); err != nil {
+		return nil, err
 	}
 
 	idEstado, err := s.catalogo.IDEstado(ctx, "contratacion", "completada")
@@ -574,6 +613,9 @@ func (s *Contrataciones) Finalizar(ctx context.Context, idUsuario, idContratacio
 
 // sumarTrabajoCompletado incrementa el contador de servicios del empleado.
 func (s *Contrataciones) sumarTrabajoCompletado(ctx context.Context, idEmpleado int) error {
+	l := s.cerrojos.De("trabajos:" + strconv.Itoa(idEmpleado))
+	l.Lock()
+	defer l.Unlock()
 	var perfiles []filaPerfil
 	o := &OpcionesUpstream{Query: map[string][]string{}}
 	o.Query.Set("query", QueryBeego(map[string]string{"IdUsuarios": strconv.Itoa(idEmpleado)}))
@@ -589,6 +631,88 @@ func (s *Contrataciones) sumarTrabajoCompletado(ctx context.Context, idEmpleado 
 		return nil
 	})
 	return err
+}
+
+// exigirTransicion responde 409 si la contratacion no puede pasar a hacia.
+func (s *Contrataciones) exigirTransicion(ctx context.Context, idEstado int, hacia string) error {
+	actual, err := s.catalogo.EstadoDesdeID(ctx, idEstado)
+	if err != nil {
+		return err
+	}
+	if !puedePasar("contratacion", actual, hacia) {
+		return models.Conflicto("Esta contratacion ya esta «" + actual + "»: no se puede pasar a «" + hacia + "».")
+	}
+	return nil
+}
+
+// Cancelar anula una contratacion activa. Puede hacerlo cualquiera de las dos
+// partes, con un motivo que queda en la nota de la contratacion (no hay
+// columna propia) y se avisa a la otra parte. Hoy las contrataciones no
+// mueven dinero, asi que no hay nada que devolver.
+func (s *Contrataciones) Cancelar(ctx context.Context, idUsuario, idContratacion, motivo string) (*models.Contratacion, error) {
+	usuario, err := IDNumerico(idUsuario)
+	if err != nil {
+		return nil, err
+	}
+	id, err := IDNumerico(idContratacion)
+	if err != nil {
+		return nil, err
+	}
+	motivo = strings.TrimSpace(motivo)
+	if err := ValidarTexto("motivo", "El motivo", motivo, 5, 300); err != nil {
+		return nil, err
+	}
+	l := s.cerrojos.De("contratacion:" + strconv.Itoa(id))
+	l.Lock()
+	defer l.Unlock()
+
+	var filas []filaContratacion
+	o := &OpcionesUpstream{Query: map[string][]string{}}
+	o.Query.Set("query", QueryBeego(map[string]string{"Id": strconv.Itoa(id)}))
+	o.Query.Set("limit", "1")
+	if err := s.empleo.Get(ctx, "contrataciones", o, &filas); err != nil {
+		return nil, err
+	}
+	if len(filas) == 0 || !filas[0].Activo {
+		return nil, models.NoEncontrado("esa contratacion")
+	}
+	f := filas[0]
+	quien, otro := "", 0
+	switch usuario {
+	case f.IdEmpleador:
+		quien, otro = "el empleador", f.IdEmpleado
+	case f.IdEmpleado:
+		quien, otro = "el empleado", f.IdEmpleador
+	default:
+		return nil, models.Prohibido("Solo las partes pueden cancelar la contratacion.")
+	}
+	if err := s.exigirTransicion(ctx, f.IdEstado, "cancelada"); err != nil {
+		return nil, err
+	}
+	idEstado, err := s.catalogo.IDEstado(ctx, "contratacion", "cancelada")
+	if err != nil {
+		return nil, err
+	}
+	nota := strings.TrimSpace(f.NotaAdicional + "\n[Cancelada por " + quien + " el " +
+		time.Now().Format("2006-01-02 15:04") + ": " + motivo + "]")
+	if err := s.empleo.Fijar(ctx, "contrataciones/"+strconv.Itoa(id), map[string]any{
+		"IdEstado":      idEstado,
+		"FinalizadoEn":  time.Now().UTC().Format(time.RFC3339),
+		"NotaAdicional": nota,
+	}); err != nil {
+		return nil, err
+	}
+	if s.avisos != nil {
+		if err := s.avisos.Crear(ctx, otro, "sistema", "Contratacion cancelada",
+			"Se cancelo la contratacion: "+motivo, "/app/contrataciones"); err != nil {
+			slog.Warn("no se pudo avisar la cancelacion", "contratacion", id, "error", err)
+		}
+	}
+	f.IdEstado = idEstado
+	f.NotaAdicional = nota
+	c := s.aDominio(ctx, f)
+	c.SoyEmpleador = usuario == f.IdEmpleador
+	return &c, nil
 }
 
 type erroresContratacion string
@@ -649,7 +773,7 @@ func (s *Contrataciones) CrearDirecta(ctx context.Context, idEmpleador string, p
 		return nil, models.Validacion("No puedes contratarte a ti mismo.").
 			ConCampo("empleadoId", "Invalido.")
 	}
-	if err := validarServicio(p.Direccion, p.FechaInicio, p.HoraInicio, p.HoraFin, p.DuracionHoras, p.Tarifa, p.Descripcion, p.Nota); err != nil {
+	if err := validarServicio(p.Direccion, p.FechaInicio, p.HoraInicio, p.HoraFin, p.DuracionHoras, p.Tarifa, models.PagoHora, p.Descripcion, p.Nota); err != nil {
 		return nil, err
 	}
 	if err := ValidarTexto("titulo", "El titulo", p.Titulo, 0, 100); err != nil {
@@ -817,6 +941,7 @@ func (s *Contrataciones) ofertaDirigida(ctx context.Context, empleador, idModali
 		"Direccion":          strings.TrimSpace(p.Direccion),
 		"Ciudad":             ciudad,
 		"TarifaHora":         p.Tarifa,
+		"PeriodoPago":        models.PagoHora,
 		"TarifaJornada":      0,
 		"HorarioDescripcion": strings.TrimSpace(p.HoraInicio),
 		"IdModalidadTrabajo": idModalidad,

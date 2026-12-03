@@ -2,6 +2,7 @@ package controllers
 
 import (
 	"net/http"
+	"time"
 
 	"api_MID/services"
 )
@@ -20,6 +21,21 @@ func (c *AdminTiendaController) Estadisticas() {
 		return
 	}
 	c.Responder(http.StatusOK, est)
+}
+
+// Analiticas devuelve las metricas del periodo ?periodo=7d|30d|12m (por
+// defecto 30d). GET /api/tienda/admin/analiticas.
+func (c *AdminTiendaController) Analiticas() {
+	p := c.GetString("periodo")
+	if p == "" {
+		p = "30d"
+	}
+	res, err := svc.Admin.Analiticas(c.Contexto(), p, time.Now())
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	c.Responder(http.StatusOK, res)
 }
 
 // Ventas devuelve la serie de ventas del ano indicado en ?ano.
@@ -123,6 +139,43 @@ func (c *AdminTiendaController) AjustarStock() {
 		return
 	}
 	c.Responder(http.StatusOK, prod)
+}
+
+// CambiarEstadoPedido mueve el pedido :id por el ciclo de envio.
+// PUT /api/tienda/admin/pedidos/:id/estado con {"estado": "procesando|enviado|entregado"}.
+func (c *AdminTiendaController) CambiarEstadoPedido() {
+	var p struct {
+		Estado string `json:"estado"`
+	}
+	if err := c.LeerJSON(&p); err != nil {
+		c.Fallo(err)
+		return
+	}
+	res, err := svc.Tienda.CambiarEstadoPedido(c.Contexto(), c.ParamID(), p.Estado)
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	c.Responder(http.StatusOK, res)
+}
+
+// ResolverDevolucion aprueba o rechaza la devolucion solicitada de :id.
+// POST /api/tienda/admin/pedidos/:id/devolucion con {"aprobar", "motivo"}.
+func (c *AdminTiendaController) ResolverDevolucion() {
+	var p struct {
+		Aprobar bool   `json:"aprobar"`
+		Motivo  string `json:"motivo"`
+	}
+	if err := c.LeerJSON(&p); err != nil {
+		c.Fallo(err)
+		return
+	}
+	res, err := svc.Tienda.ResolverDevolucion(c.Contexto(), c.ParamID(), p.Aprobar, p.Motivo)
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	c.Responder(http.StatusOK, res)
 }
 
 // Reembolsar deshace un pedido ya cobrado: devuelve el dinero y repone stock.

@@ -22,11 +22,14 @@ import (
 const (
 	TarifaHoraMin = 5000   // COP
 	TarifaHoraMax = 200000 // COP
+	QuincenaMin   = 250000   // COP por quincena
+	QuincenaMax   = 5000000  // COP por quincena
+	SalarioMin    = 500000   // COP al mes
+	SalarioMax    = 10000000 // COP al mes
 	HorasMin      = 1
 	HorasMax      = 12
 	EdadMin       = 18
 	EdadMax       = 80
-	DistanciaMax  = 100 // km
 )
 
 var (
@@ -97,6 +100,35 @@ func numero(v float64) string {
 // ValidarTarifa exige una tarifa por hora razonable en pesos.
 func ValidarTarifa(campo string, valor float64) error {
 	return ValidarRango(campo, "La tarifa por hora", valor, TarifaHoraMin, TarifaHoraMax)
+}
+
+// PeriodoDe normaliza el periodo de pago de una oferta: lo que no dice nada
+// (filas anteriores a la columna) es por hora.
+func PeriodoDe(p string) models.PeriodoPago {
+	if p == "" {
+		return models.PagoHora
+	}
+	return models.PeriodoPago(p)
+}
+
+// ValidarPeriodo exige uno de los periodos de pago conocidos.
+func ValidarPeriodo(campo string, p models.PeriodoPago) error {
+	switch p {
+	case models.PagoHora, models.PagoQuincena, models.PagoMes:
+		return nil
+	}
+	return invalido(campo, "El periodo de pago debe ser por hora, quincenal o mensual.")
+}
+
+// ValidarPago exige un valor razonable para el periodo en que se paga.
+func ValidarPago(campo string, valor float64, p models.PeriodoPago) error {
+	switch p {
+	case models.PagoMes:
+		return ValidarRango(campo, "El pago mensual", valor, SalarioMin, SalarioMax)
+	case models.PagoQuincena:
+		return ValidarRango(campo, "El pago quincenal", valor, QuincenaMin, QuincenaMax)
+	}
+	return ValidarTarifa(campo, valor)
 }
 
 // ValidarDireccion acepta direcciones urbanas colombianas (via, numero, # y

@@ -196,7 +196,7 @@ func (s *Empleador) Recibidas(ctx context.Context, idEmpleador, idOferta string)
 		tareas[i] = func() error {
 			// Sin ficha se muestra la postulacion igual: el candidato puede no
 			// tener perfil de empleo completo.
-			if e, err := s.empleados.PorID(ctx, strconv.Itoa(p.IdEmpleado)); err == nil {
+			if e, err := s.empleados.ficha(ctx, p.IdEmpleado); err == nil {
 				out[i].Empleado = e
 			}
 			return nil
@@ -241,8 +241,17 @@ func (s *Empleador) CambiarEstadoPostulacion(ctx context.Context, idEmpleador, i
 	if err != nil {
 		return nil, err
 	}
-	if actual := s.post.aDominio(ctx, filas[0]).Estado; actual == models.PostAceptada {
-		return nil, models.Conflicto("Esa postulacion ya fue aceptada con una contratacion.")
+	actual, err := s.cat.EstadoDesdeID(ctx, filas[0].IdEstado)
+	if err != nil {
+		return nil, err
+	}
+	if !puedePasar("postulacion", actual, nombreBase) {
+		return nil, models.Conflicto("Esa postulacion ya esta «" + actual + "»: no se puede pasar a «" + nombreBase + "».")
+	}
+	// Revisar una postulacion de una oferta pausada o cerrada no tiene sentido;
+	// rechazarla si (para cerrar el proceso).
+	if est, _ := s.cat.EstadoDesdeID(ctx, of.IdEstado); nombreBase == "revisando" && est != "" && est != "activa" {
+		return nil, models.Conflicto("La oferta no esta activa: solo puedes rechazar sus postulaciones.")
 	}
 
 	idEstado, err := s.cat.IDEstado(ctx, "postulacion", nombreBase)
@@ -302,7 +311,7 @@ func (s *Empleador) AgregarFoto(ctx context.Context, idEmpleador, idOferta, url 
 		return nil, err
 	}
 	if len(fotos) >= 10 {
-		return nil, models.Validacion("Una oferta admite como maximo 10 fotos.")
+		return nil, models.Validacion("Una oferta admite como maximo 10 fotos.").ConCampo("fotos", "Maximo 10.")
 	}
 	var creada map[string]any
 	if err := s.empleo.Post(ctx, "oferta_fotos", map[string]any{

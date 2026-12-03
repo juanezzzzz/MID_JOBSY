@@ -22,7 +22,9 @@ type Educacion struct {
 type HojaVida struct {
 	ID                 string        `json:"id"`
 	UsuarioID          string        `json:"userId"`
-	ResumenProfesional string        `json:"resumenProfesional"`
+	// ResumenProfesional es puntero para distinguir "no enviado" (nil, se
+	// conserva) de "vacio" ("", se borra).
+	ResumenProfesional *string       `json:"resumenProfesional"`
 	Experiencias       []Experiencia `json:"experiencias"`
 	Educacion          []Educacion   `json:"educacion"`
 	Habilidades        []string      `json:"habilidades"`

@@ -12,6 +12,7 @@ package services
 
 import (
 	"fmt"
+	"net"
 	"strconv"
 	"strings"
 	"time"
@@ -34,6 +35,10 @@ type Config struct {
 	// Origenes permitidos por CORS. Los upstream traen "*" con credentials,
 	// que es justo lo que no se debe hacer; aqui va una lista explicita.
 	OrigenesPermitidos []string
+
+	// ProxiesConfiables son las redes de los proxies propios: solo a ellos se
+	// les cree X-Forwarded-For. Vacio = la cabecera se ignora.
+	ProxiesConfiables []*net.IPNet
 
 	// SecretoPasarela es la clave compartida con el proveedor de pago, con la
 	// que se firman sus notificaciones asincronas.
@@ -71,7 +76,12 @@ type Config struct {
 
 // CargarConfig lee app.conf y valida lo que no puede tener valor por defecto.
 func CargarConfig() (*Config, error) {
+	proxies, err := redes(confLista("proxies_confiables", nil))
+	if err != nil {
+		return nil, err
+	}
 	c := &Config{
+		ProxiesConfiables:  proxies,
 		Puerto:             strconv.Itoa(web.BConfig.Listen.HTTPPort),
 		Entorno:            conf("entorno", "dev"),
 		JWTDuracion:        confDuracion("jwt_duracion", 24*time.Hour),
@@ -151,6 +161,26 @@ func confDuracion(clave string, porDefecto time.Duration) time.Duration {
 
 // confLista lee una lista separada por comas de app.conf, recortando espacios
 // y descartando vacios; devuelve porDefecto si no queda ningun valor.
+// redes interpreta IPs sueltas y rangos CIDR.
+func redes(lista []string) ([]*net.IPNet, error) {
+	var out []*net.IPNet
+	for _, s := range lista {
+		if !strings.Contains(s, "/") {
+			if strings.Contains(s, ":") {
+				s += "/128"
+			} else {
+				s += "/32"
+			}
+		}
+		_, n, err := net.ParseCIDR(s)
+		if err != nil {
+			return nil, fmt.Errorf("MID_PROXIES_CONFIABLES: %q no es una IP ni un rango CIDR", s)
+		}
+		out = append(out, n)
+	}
+	return out, nil
+}
+
 func confLista(clave string, porDefecto []string) []string {
 	v := conf(clave, "")
 	if v == "" {

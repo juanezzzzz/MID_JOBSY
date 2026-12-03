@@ -22,6 +22,10 @@ func init() {
 	beego.InsertFilterChain("*", controllers.CORS)
 	beego.InsertFilterChain("*", controllers.Auditar)
 	beego.InsertFilterChain("*", controllers.LimitarPeticiones(240, 120))
+	// Mas estricto donde se adivinan contrasenas o se envian correos.
+	for _, r := range []string{"/api/usuarios/login", "/api/usuarios/login/google", "/api/usuarios/recuperar", "/api/usuarios/restablecer"} {
+		beego.InsertFilterChain(r, controllers.LimitarPeticiones(30, 10))
+	}
 
 	beego.BConfig.RecoverFunc = controllers.Recuperar
 	controllers.RegistrarErrores()
@@ -38,6 +42,7 @@ func init() {
 	// El buscador de empleados y el de ofertas no exigen sesion en el front.
 	// Las rutas literales ganan a las de parametro: /destacados no es un :id.
 	beego.Router("/api/usuarios/empleados", &controllers.EmpleadosController{}, "get:Listar")
+	beego.Router("/api/usuarios/especialidades", &controllers.EmpleadosController{}, "get:Especialidades")
 	beego.Router("/api/usuarios/empleados/destacados", &controllers.EmpleadosController{}, "get:Destacados")
 	beego.Router("/api/usuarios/empleados/:id", &controllers.EmpleadosController{}, "get:Detalle")
 	beego.Router("/api/usuarios/empleados/:id/resenas", &controllers.EmpleadosController{}, "get:Resenas")
@@ -61,12 +66,15 @@ func init() {
 	// La notificacion la manda el proveedor de pago, que no trae sesion: la
 	// protege la firma, no el token.
 	beego.Router("/api/tienda/pagos/notificacion", &controllers.PasarelaController{}, "post:Notificacion")
+	beego.Router("/api/tienda/pagos/:id/demo", &controllers.TiendaController{}, "post:ConfirmarPagoDemo")
 
 	// ---- Con sesion ----
 	beego.Router("/api/usuarios/perfil", &controllers.PerfilController{}, "get:Perfil;put:ActualizarPerfil")
 	beego.Router("/api/usuarios/perfil/foto", &controllers.PerfilController{}, "post:SubirFoto")
 	beego.Router("/api/usuarios/password", &controllers.PerfilController{}, "put:CambiarPassword")
 	beego.Router("/api/usuarios/baja", &controllers.PerfilController{}, "post:DarDeBaja")
+	beego.Router("/api/usuarios/baja/resumen", &controllers.PerfilController{}, "get:ResumenBaja")
+	beego.Router("/api/usuarios/logout", &controllers.PerfilController{}, "post:CerrarSesion")
 	beego.Router("/api/usuarios/hoja-de-vida", &controllers.PerfilController{}, "get:HojaVida;put:ActualizarHojaVida")
 	beego.Router("/api/usuarios/hoja-de-vida/archivo", &controllers.PerfilController{}, "post:SubirCV")
 	beego.Router("/api/usuarios/disponibilidad", &controllers.PerfilController{}, "get:MiDisponibilidad;put:FijarDisponibilidad")
@@ -78,6 +86,7 @@ func init() {
 	beego.Router("/api/usuarios/guardados", &controllers.PerfilController{}, "get:MisGuardados;post:GuardarPerfil")
 	beego.Router("/api/usuarios/guardados/:id", &controllers.PerfilController{}, "delete:QuitarGuardado")
 	beego.Router("/api/tienda/productos/:id/resenas", &controllers.TiendaController{}, "post:PublicarResenaProducto")
+	beego.Router("/api/tienda/productos/:id/resenas/puedo", &controllers.TiendaController{}, "get:PuedoResenar")
 
 	// GET /api/empleo/ofertas es publico (OfertasController); POST exige sesion.
 	beego.Router("/api/empleo/ofertas", &controllers.EmpleoController{}, "post:CrearOferta")
@@ -95,9 +104,12 @@ func init() {
 	beego.Router("/api/empleo/contrataciones/directa", &controllers.EmpleoController{}, "post:ContratarDirecto")
 	beego.Router("/api/empleo/contrataciones/:id", &controllers.EmpleoController{}, "get:DetalleContratacion")
 	beego.Router("/api/empleo/contrataciones/:id/finalizar", &controllers.EmpleoController{}, "post:FinalizarContratacion")
+	beego.Router("/api/empleo/contrataciones/:id/cancelar", &controllers.EmpleoController{}, "post:CancelarContratacion")
 
 	beego.Router("/api/tienda/pedidos", &controllers.TiendaController{}, "post:CrearPedido")
 	beego.Router("/api/tienda/pedidos/mios", &controllers.TiendaController{}, "get:MisPedidos")
+	beego.Router("/api/tienda/pedidos/:id/cancelar", &controllers.TiendaController{}, "post:CancelarPedido")
+	beego.Router("/api/tienda/pedidos/:id/devolucion", &controllers.TiendaController{}, "post:SolicitarDevolucion")
 	beego.Router("/api/tienda/cupones/validar", &controllers.TiendaController{}, "post:ValidarCupon")
 	beego.Router("/api/tienda/carrito", &controllers.TiendaController{}, "get:MiCarrito;post:AgregarAlCarrito;delete:VaciarCarrito")
 	beego.Router("/api/tienda/carrito/:id", &controllers.TiendaController{}, "delete:QuitarDelCarrito;put:FijarEnCarrito")
@@ -118,12 +130,15 @@ func init() {
 	// ---- Administracion ----
 	beego.Router("/api/tienda/admin/estadisticas", &controllers.AdminTiendaController{}, "get:Estadisticas")
 	beego.Router("/api/tienda/admin/ventas", &controllers.AdminTiendaController{}, "get:Ventas")
+	beego.Router("/api/tienda/admin/analiticas", &controllers.AdminTiendaController{}, "get:Analiticas")
 	beego.Router("/api/tienda/admin/productos-top", &controllers.AdminTiendaController{}, "get:ProductosTop")
 	beego.Router("/api/tienda/admin/pedidos-recientes", &controllers.AdminTiendaController{}, "get:PedidosRecientes")
 	beego.Router("/api/tienda/admin/productos", &controllers.AdminTiendaController{}, "get:Productos;post:CrearProducto")
 	beego.Router("/api/tienda/admin/productos/:id", &controllers.AdminTiendaController{}, "put:ActualizarProducto;delete:BorrarProducto")
 	beego.Router("/api/tienda/admin/productos/:id/stock", &controllers.AdminTiendaController{}, "post:AjustarStock")
 	beego.Router("/api/tienda/admin/pedidos/:id/reembolsar", &controllers.AdminTiendaController{}, "post:Reembolsar")
+	beego.Router("/api/tienda/admin/pedidos/:id/estado", &controllers.AdminTiendaController{}, "put:CambiarEstadoPedido")
+	beego.Router("/api/tienda/admin/pedidos/:id/devolucion", &controllers.AdminTiendaController{}, "post:ResolverDevolucion")
 	beego.Router("/api/tienda/admin/categorias", &controllers.AdminTiendaController{}, "post:CrearCategoria")
 	beego.Router("/api/tienda/admin/categorias/:id", &controllers.AdminTiendaController{}, "put:RenombrarCategoria;delete:BorrarCategoria")
 

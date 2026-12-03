@@ -29,6 +29,7 @@ type Empleados struct {
 	core     *ClienteUpstream
 	empleo   *ClienteUpstream
 	catalogo *Catalogo
+	usuarios *ClienteUpstream // configuraciones de privacidad; ver ConPrivacidad
 }
 
 // NuevoEmpleados crea el servicio de empleados sobre Core_api (usuarios),
@@ -77,6 +78,7 @@ type filaPerfil struct {
 	IdUsuarios        int     `json:"IdUsuarios"`
 	Bio               string  `json:"Bio"`
 	AniosExperiencia  int     `json:"AniosExperiencia"`
+	Modalidades       string  `json:"Modalidades"`
 	TarifaHora        float64 `json:"TarifaHora"`
 	RatingPromedio    float64 `json:"RatingPromedio"`
 	TotalResenas      int     `json:"TotalResenas"`
@@ -110,11 +112,26 @@ type filaPerfilEspecialidad struct {
 // Hace tres lecturas: usuario y perfil pueden ir en paralelo porque son
 // independientes; las especialidades necesitan el id del perfil, asi que van
 // despues. No hay forma de evitar ese segundo salto con un backend CRUD.
-func (s *Empleados) PorID(ctx context.Context, idUsuario string) (*models.Empleado, error) {
+//
+// visor es el usuario que la pide ("" si es anonimo): un perfil privado solo
+// lo ven el propio usuario y quien tiene relacion laboral con el.
+func (s *Empleados) PorID(ctx context.Context, idUsuario, visor string) (*models.Empleado, error) {
 	id, err := strconv.Atoi(strings.TrimSpace(idUsuario))
 	if err != nil || id <= 0 {
 		return nil, models.Validacion("Identificador de empleado invalido.")
 	}
+	if ok, err := s.puedeVer(ctx, id, visor); err != nil {
+		return nil, err
+	} else if !ok {
+		// Igual que un usuario inexistente: no se revela que el perfil existe.
+		return nil, models.NoEncontrado("ese empleado")
+	}
+	return s.ficha(ctx, id)
+}
+
+// ficha arma el empleado sin mirar la privacidad: para quien ya tiene
+// relacion con el (las postulaciones recibidas por un empleador).
+func (s *Empleados) ficha(ctx context.Context, id int) (*models.Empleado, error) {
 
 	var (
 		usuario  filaUsuario
@@ -123,7 +140,7 @@ func (s *Empleados) PorID(ctx context.Context, idUsuario string) (*models.Emplea
 
 	// Leemos por filtro en vez de por /:id porque la ruta de GetAll no llama
 	// a LoadRelated, que es donde estaban los panicos del backend.
-	err = EnParalelo(
+	err := EnParalelo(
 		func() error {
 			var filas []filaUsuario
 			o := &OpcionesUpstream{Query: map[string][]string{}}
@@ -172,6 +189,8 @@ func (s *Empleados) PorID(ctx context.Context, idUsuario string) (*models.Emplea
 		emp.TotalServicios = p.TotalTrabajos
 		emp.Verificado = p.Verificado
 		emp.Experiencia = textoExperiencia(p.AniosExperiencia)
+		emp.AniosExperiencia = p.AniosExperiencia
+		emp.Modalidades = listaModalidades(p.Modalidades)
 		emp.TarifaHora = p.TarifaHora
 
 		horario, _ := s.conHorario(ctx, map[string]string{"IdPerfilesEmpleado": strconv.Itoa(p.Id)})
@@ -233,7 +252,8 @@ func (s *Empleados) especialidadesDe(ctx context.Context, idPerfil int) ([]strin
 // Pedimos un elemento de mas para saber con certeza si hay pagina siguiente, y
 // reportamos Total como una cota inferior. Es menos de lo que el front espera,
 // pero es lo unico verdadero que se puede decir.
-func (s *Empleados) Listar(ctx context.Context, busqueda string, pagina, tamano int) (models.Pagina[models.Empleado], error) {
+func (s *Empleados) Listar(ctx context.Context, f FiltroEmpleados, pagina, tamano int) (models.Pagina[models.Empleado], error) {
+	busqueda := f.Busqueda
 	var vacia models.Pagina[models.Empleado]
 
 	if pagina < 1 {
@@ -272,17 +292,60 @@ func (s *Empleados) Listar(ctx context.Context, busqueda string, pagina, tamano 
 	if err := s.core.Get(ctx, "usuarios", o, &todas); err != nil {
 		return vacia, err
 	}
+	// Fuera quienes pidieron no salir en busquedas o tienen el perfil privado.
+	ocultos, err := s.ocultos(ctx)
+	if err != nil {
+		return vacia, err
+	}
+	visibles := todas[:0]
+	for _, u := range todas {
+		if !ocultos[u.Id] {
+			visibles = append(visibles, u)
+		}
+	}
+	todas = visibles
+
+	// Oficio y semana se filtran aqui, antes de paginar (MID#57). Las
+	// especialidades se cargan siempre: tambien las pinta la tarjeta.
+	porUsuario, err := s.perfilesDe(ctx, todas)
+	if err != nil {
+		return vacia, err
+	}
+	esp, err := s.especialidadesPorPerfil(ctx)
+	if err != nil {
+		esp = map[int][]string{} // decorativas, salvo que se filtre por oficio
+		if strings.TrimSpace(f.Oficio) != "" {
+			return vacia, err
+		}
+	}
+	var mins map[int]map[string]int
+	if len(f.Dias) > 0 {
+		if mins, err = s.minutosDisponibles(ctx); err != nil {
+			return vacia, err
+		}
+	}
+	if strings.TrimSpace(f.Oficio) != "" || len(f.Dias) > 0 {
+		filtradas := todas[:0]
+		for _, u := range todas {
+			p, ok := porUsuario[u.Id]
+			if !ok {
+				continue // sin perfil de empleo no tiene oficio ni horario
+			}
+			if !coincideOficio(esp[p.Id], f.Oficio) || (len(f.Dias) > 0 && !cubreSemana(mins[p.Id], f.Dias, f.Horas)) {
+				continue
+			}
+			filtradas = append(filtradas, u)
+		}
+		todas = filtradas
+	}
 	total := len(todas)
 	desde := min((pagina-1)*tamano, total)
 	hasta := min(desde+tamano, total)
 	filas := todas[desde:hasta]
 
-	// Enriquecer cada usuario con su perfil seria N+1 contra el upstream. Se
-	// hace una sola lectura de perfiles y se cruza en memoria.
-	perfilPorUsuario, err := s.perfilesDe(ctx, filas)
-	if err != nil {
-		return vacia, err
-	}
+	// Enriquecer cada usuario con su perfil seria N+1 contra el upstream: se
+	// leyeron todos de una vez arriba y se cruzan en memoria.
+	perfilPorUsuario := porUsuario
 
 	// Sin horario no se puede agendar: no se anuncia como disponible. Si la
 	// lectura falla se muestran como no disponibles en vez de romper el listado.
@@ -305,7 +368,12 @@ func (s *Empleados) Listar(ctx context.Context, busqueda string, pagina, tamano 
 			e.TotalServicios = p.TotalTrabajos
 			e.Verificado = p.Verificado
 			e.Experiencia = textoExperiencia(p.AniosExperiencia)
+			e.AniosExperiencia = p.AniosExperiencia
+			e.Modalidades = listaModalidades(p.Modalidades)
 			e.TarifaHora = p.TarifaHora
+			if l := esp[p.Id]; l != nil {
+				e.Especialidades = l
+			}
 		}
 		items = append(items, e)
 	}
@@ -402,4 +470,15 @@ func textoExperiencia(anios int) string {
 	default:
 		return fmt.Sprintf("%d anos de experiencia", anios)
 	}
+}
+
+// listaModalidades separa la columna modalidades ("por_horas,fin_de_semana").
+func listaModalidades(s string) []string {
+	out := []string{}
+	for _, m := range strings.Split(s, ",") {
+		if m = strings.TrimSpace(m); m != "" {
+			out = append(out, m)
+		}
+	}
+	return out
 }

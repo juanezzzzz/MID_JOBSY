@@ -17,13 +17,24 @@ const (
 	ModalidadFinDeSemana  Modalidad = "fin_de_semana"
 )
 
+// PeriodoPago dice a que periodo corresponde el pago de una oferta.
+type PeriodoPago string
+
+const (
+	PagoHora     PeriodoPago = "hora"
+	PagoQuincena PeriodoPago = "quincena"
+	PagoMes      PeriodoPago = "mes"
+)
+
 type Oferta struct {
 	ID               string    `json:"id"`
 	Titulo           string    `json:"titulo"`
 	Descripcion      string    `json:"descripcion,omitempty"`
 	Tamano           Tamano    `json:"tamano"`
 	EsLujo           bool      `json:"esLujo,omitempty"`
-	PrecioHora       float64   `json:"precioHora"`
+	// PrecioHora es el pago por PeriodoPago; el nombre viene de cuando todo era por hora.
+	PrecioHora       float64     `json:"precioHora"`
+	PeriodoPago      PeriodoPago `json:"periodoPago"`
 	Moneda           string    `json:"moneda"`
 	Horario          string    `json:"horario"`
 	Direccion        string    `json:"direccion"`
@@ -39,6 +50,10 @@ type Oferta struct {
 }
 
 type FiltrosOferta struct {
+	// Oficio se busca en las etiquetas; Dias (lun, mar...) exige al menos uno
+	// en comun con el horario de la oferta.
+	Oficio    string
+	Dias      []string
 	Tamano    []Tamano
 	Modalidad []Modalidad
 	PrecioMin float64
@@ -116,6 +131,10 @@ type Empleado struct {
 	// necesita para proponer un precio; antes partia de una cifra fija
 	// escrita en el codigo.
 	TarifaHora float64 `json:"tarifaHora,omitempty"`
+
+	// Modalidades en que trabaja (todas las elegidas) y anos de experiencia.
+	Modalidades      []string `json:"modalidades"`
+	AniosExperiencia int      `json:"aniosExperiencia"`
 }
 
 type Resena struct {

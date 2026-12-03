@@ -20,6 +20,9 @@ import (
 
 var auth *services.ServicioAuth
 
+// base son las dependencias con que arrancan las pruebas; otras las copian.
+var base *controllers.Servicios
+
 // init arranca Beego con el app.conf real y unas dependencias minimas: lo que
 // se prueba aqui es la capa HTTP (rutas, acceso, contrato de errores), no la
 // logica de negocio, que tiene sus propios tests en services.
@@ -43,13 +46,14 @@ func init() {
 	tienda := services.NuevoClienteUpstream("tienda", caido.URL, cfg.TimeoutUpstream)
 
 	auth = services.NuevoServicioAuth(cfg.JWTSecreto, cfg.JWTDuracion)
-	controllers.Configurar(&controllers.Servicios{
+	base = &controllers.Servicios{
 		Cfg:      cfg,
 		Auth:     auth,
 		Monedero: services.NuevoMonedero(tienda),
 		// Pagos queda nil a proposito: su ruta sirve para probar la
 		// recuperacion de panicos.
-	})
+	}
+	controllers.Configurar(base)
 
 	// web.Run es quien monta la cadena de filtros; aqui no se llama.
 	beego.BeeApp.Handlers.Init()
@@ -58,7 +62,7 @@ func init() {
 // token emite un JWT de prueba para un usuario con el rol dado.
 func token(t *testing.T, rol models.Rol) string {
 	t.Helper()
-	tk, _, err := auth.Emitir(models.Usuario{ID: "7", Email: "prueba@jobsy.co", Rol: rol})
+	tk, _, err := auth.Emitir(models.Usuario{ID: "7", Email: "prueba@jobsy.co", Rol: rol}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,6 +175,10 @@ func TestCampoDesconocidoEs400(t *testing.T) {
 	}
 	if c := codigoError(t, w); c != models.CodValidacion {
 		t.Errorf("codigo = %s", c)
+	}
+	// MID#46: se dice cual campo sobra.
+	if !strings.Contains(w.Body.String(), `"clave"`) {
+		t.Errorf("el error deberia nombrar el campo desconocido: %s", w.Body.String())
 	}
 }
 

@@ -17,7 +17,13 @@ type EmpleadosController struct {
 // Listar devuelve empleados paginados, filtrando por el texto ?busqueda.
 // GET /api/usuarios/empleados.
 func (c *EmpleadosController) Listar() {
-	pag, err := svc.Empleados.Listar(c.Contexto(), c.Ctx.Request.URL.Query().Get("busqueda"), c.Entero("page"), c.Entero("pageSize"))
+	q := c.Ctx.Request.URL.Query()
+	pag, err := svc.Empleados.Listar(c.Contexto(), services.FiltroEmpleados{
+		Busqueda: q.Get("busqueda"),
+		Oficio:   q.Get("oficio"),
+		Dias:     services.DiasValidos(q.Get("dias")),
+		Horas:    c.Entero("horas"),
+	}, c.Entero("page"), c.Entero("pageSize"))
 	if err != nil {
 		c.Fallo(err)
 		return
@@ -32,7 +38,7 @@ func (c *EmpleadosController) Destacados() {
 	if limite < 1 || limite > 50 {
 		limite = 6
 	}
-	pag, err := svc.Empleados.Listar(c.Contexto(), "", 1, limite)
+	pag, err := svc.Empleados.Listar(c.Contexto(), services.FiltroEmpleados{}, 1, limite)
 	if err != nil {
 		c.Fallo(err)
 		return
@@ -43,7 +49,7 @@ func (c *EmpleadosController) Destacados() {
 // Detalle devuelve el perfil de un empleado por su :id.
 // GET /api/usuarios/empleados/:id.
 func (c *EmpleadosController) Detalle() {
-	emp, err := svc.Empleados.PorID(c.Contexto(), c.ParamID())
+	emp, err := svc.Empleados.PorID(c.Contexto(), c.ParamID(), c.UsuarioOpcional())
 	if err != nil {
 		c.Fallo(err)
 		return
@@ -60,6 +66,17 @@ func (c *EmpleadosController) Resenas() {
 		return
 	}
 	c.Responder(http.StatusOK, items)
+}
+
+// Especialidades devuelve el catalogo de oficios para los filtros.
+// GET /api/usuarios/especialidades.
+func (c *EmpleadosController) Especialidades() {
+	l, err := svc.Empleados.Especialidades(c.Contexto())
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	c.Responder(http.StatusOK, l)
 }
 
 // Disponibilidad lista las franjas horarias del empleado :id.
@@ -92,6 +109,8 @@ func (c *OfertasController) Listar() {
 		Busqueda:  q.Get("busqueda"),
 		PrecioMin: precioMin,
 		PrecioMax: precioMax,
+		Oficio:    q.Get("oficio"),
+		Dias:      services.DiasValidos(q.Get("dias")),
 		Pagina:    c.Entero("page"),
 		TamanoPag: c.Entero("pageSize"),
 	}
@@ -294,6 +313,30 @@ func (c *EmpleoController) FinalizarContratacion() {
 		return
 	}
 	dato, err := svc.Contrataciones.Finalizar(c.Contexto(), id, c.ParamID())
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	c.Responder(http.StatusOK, dato)
+}
+
+// CancelarContratacion anula la contratacion :id con un motivo; puede hacerlo
+// cualquiera de las partes mientras este activa.
+// POST /api/empleo/contrataciones/:id/cancelar con {"motivo"}.
+func (c *EmpleoController) CancelarContratacion() {
+	id, err := c.UsuarioActual()
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	var p struct {
+		Motivo string `json:"motivo"`
+	}
+	if err := c.LeerJSON(&p); err != nil {
+		c.Fallo(err)
+		return
+	}
+	dato, err := svc.Contrataciones.Cancelar(c.Contexto(), id, c.ParamID(), p.Motivo)
 	if err != nil {
 		c.Fallo(err)
 		return

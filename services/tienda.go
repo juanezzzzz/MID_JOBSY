@@ -21,6 +21,73 @@ type Tienda struct {
 	tienda   *ClienteUpstream
 	catalogo *Catalogo
 	pagos    *Pagos
+
+	// reembolsos serializa los reembolsos de un mismo pedido: sin el, dos
+	// solicitudes simultaneas leian «pagado» y devolvian el dinero dos veces.
+	reembolsos Cerrojos
+	avisos     *Notificaciones
+}
+
+// ConAvisos activa el aviso al comprador cuando su pedido cambia de estado.
+func (s *Tienda) ConAvisos(n *Notificaciones) *Tienda {
+	s.avisos = n
+	return s
+}
+
+// estadosEnvio son los que el administrador puede fijar a mano.
+var estadosEnvio = map[string]string{
+	"procesando": "se esta preparando",
+	"enviado":    "va en camino",
+	"entregado":  "fue entregado",
+}
+
+// CambiarEstadoPedido mueve un pedido por el ciclo de envio (MID#54). Usa el
+// mismo cerrojo que el reembolso: los dos leen el estado y luego lo cambian.
+// Quien y cuando queda en la bitacora de auditoria del MID.
+func (s *Tienda) CambiarEstadoPedido(ctx context.Context, idPedido, estado string) (*models.Pedido, error) {
+	id, err := IDNumerico(idPedido)
+	if err != nil {
+		return nil, err
+	}
+	estado = strings.TrimSpace(estado)
+	texto, ok := estadosEnvio[estado]
+	if !ok {
+		return nil, models.Validacion("Estado no valido: usa procesando, enviado o entregado.").ConCampo("estado", "No valido.")
+	}
+	l := s.reembolsos.De(strconv.Itoa(id))
+	l.Lock()
+	defer l.Unlock()
+
+	pedido, err := s.pedidoPorID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	actual, err := s.catalogo.EstadoDesdeID(ctx, pedido.IdEstado)
+	if err != nil {
+		return nil, err
+	}
+	if !puedePasar("pedido", actual, estado) {
+		return nil, models.Conflicto("El pedido esta «" + actual + "»: no puede pasar a «" + estado + "».")
+	}
+	idEstado, err := s.catalogo.IDEstado(ctx, "pedido", estado)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.tienda.Fijar(ctx, "facturacion/"+strconv.Itoa(id), map[string]any{"IdEstado": idEstado}); err != nil {
+		return nil, err
+	}
+	if s.avisos != nil {
+		if err := s.avisos.Crear(ctx, pedido.IdUsuarios, "sistema", "Tu pedido "+texto,
+			"Tu pedido "+NumeroPedido(id)+" "+texto+".", "/app/pedidos"); err != nil {
+			slog.Warn("no se pudo avisar el cambio de estado del pedido", "pedido", id, "error", err)
+		}
+	}
+	pedido.IdEstado = idEstado
+	out, err := s.PedidosADominio(ctx, []filaPedido{*pedido})
+	if err != nil || len(out) == 0 {
+		return nil, err
+	}
+	return &out[0], nil
 }
 
 // NuevoTienda crea el servicio de tienda sobre su upstream, el catalogo y el
@@ -138,6 +205,7 @@ type filaPedido struct {
 	Total      float64     `json:"Total"`
 	Activo     bool        `json:"Activo"`
 	CreadoEn   string      `json:"CreadoEn"`
+	ActualizadoEn string   `json:"ActualizadoEn"`
 
 	FacturaNombre    *string `json:"FacturaNombre"`
 	FacturaTelefono  *string `json:"FacturaTelefono"`
@@ -455,10 +523,17 @@ func (s *Tienda) Checkout(ctx context.Context, idUsuario string, p PeticionCheck
 		return nil, err
 	}
 	if len(p.Items) == 0 {
-		return nil, models.Validacion("El carrito esta vacio.")
+		return nil, models.Validacion("El carrito esta vacio.").ConCampo("items", "Vacio.")
 	}
 	if strings.TrimSpace(p.MetodoPago) == "" {
 		return nil, models.Validacion("Falta el metodo de pago.").ConCampo("metodoPago", "Obligatorio.")
+	}
+	// Antes de reservar stock o crear el pedido: el metodo tiene que tener
+	// pasarela (Nequi y Daviplata se retiraron, Jobsy_Front#91).
+	if s.pagos != nil {
+		if _, err := s.pagos.registro.Para(strings.ToLower(strings.TrimSpace(p.MetodoPago))); err != nil {
+			return nil, models.Validacion("Ese metodo de pago no esta disponible.").ConCampo("metodoPago", "No disponible.")
+		}
 	}
 	if err := validarEntrega(p.Entrega); err != nil {
 		return nil, err
@@ -473,18 +548,10 @@ func (s *Tienda) Checkout(ctx context.Context, idUsuario string, p PeticionCheck
 			return nil, err
 		}
 	}
-	// En PSE "correo" es el correo del comprobante; las billeteras mandan ahi
-	// el celular asociado, que tiene que ser un celular.
-	if c := strings.TrimSpace(p.Correo); c != "" {
-		switch strings.ToLower(strings.TrimSpace(p.MetodoPago)) {
-		case "pse":
-			if err := ValidarEmail(c); err != nil {
-				return nil, err
-			}
-		case "nequi", "daviplata":
-			if _, err := ValidarTelefono("correo", c); err != nil {
-				return nil, err
-			}
+	// En PSE "correo" es el correo del comprobante.
+	if c := strings.TrimSpace(p.Correo); c != "" && strings.EqualFold(strings.TrimSpace(p.MetodoPago), "pse") {
+		if err := ValidarEmail(c); err != nil {
+			return nil, err
 		}
 	}
 
@@ -497,11 +564,11 @@ func (s *Tienda) Checkout(ctx context.Context, idUsuario string, p PeticionCheck
 
 	for _, it := range p.Items {
 		if it.Cantidad <= 0 {
-			return nil, models.Validacion("Las cantidades deben ser mayores que cero.")
+			return nil, models.Validacion("Las cantidades deben ser mayores que cero.").ConCampo("items", "Cantidad invalida.")
 		}
 		id, err := IDNumerico(it.Producto.ID)
 		if err != nil {
-			return nil, models.Validacion("Hay un producto invalido en el carrito.")
+			return nil, models.Validacion("Hay un producto invalido en el carrito.").ConCampo("items", "Producto invalido.")
 		}
 
 		var filas []filaProducto
@@ -512,7 +579,7 @@ func (s *Tienda) Checkout(ctx context.Context, idUsuario string, p PeticionCheck
 			return nil, err
 		}
 		if len(filas) == 0 || !filas[0].Activo {
-			return nil, models.Validacion(fmt.Sprintf("El producto %s ya no esta disponible.", it.Producto.ID))
+			return nil, models.Validacion(fmt.Sprintf("El producto %s ya no esta disponible.", it.Producto.ID)).ConCampo("items", "No disponible.")
 		}
 		prod := filas[0]
 		if prod.Stock < it.Cantidad {
@@ -1010,6 +1077,11 @@ func (s *Tienda) AdminActualizarProducto(ctx context.Context, idProducto string,
 	if err := validarProducto(p, false); err != nil {
 		return nil, err
 	}
+	// El stock solo se mueve por ajuste (POST .../stock, por diferencia): un
+	// valor absoluto cargado al abrir el formulario pisaba las ventas de entretanto.
+	if p.Stock != nil {
+		return nil, models.Validacion("El stock se ajusta desde Inventario, no al editar el producto.").ConCampo("stock", "No se edita aqui.")
+	}
 	if _, err := s.actualizarProducto(ctx, id, func(f map[string]any) error {
 		return s.volcar(ctx, f, p)
 	}); err != nil {
@@ -1234,7 +1306,17 @@ func (s *Tienda) Reembolsar(ctx context.Context, idPedido, motivo string) (*Resu
 	if err != nil {
 		return nil, err
 	}
+	// El estado se lee dentro del bloqueo: el segundo intento ya ve «reembolsado».
+	l := s.reembolsos.De(strconv.Itoa(id))
+	l.Lock()
+	defer l.Unlock()
+	return s.reembolsarComo(ctx, id, motivo, "reembolsado")
+}
 
+// reembolsarComo devuelve el dinero de un pedido cobrado, repone su stock y lo
+// deja en estadoFinal (reembolsado, o cancelado si lo cancela el comprador).
+// Quien llama tiene tomado el cerrojo del pedido.
+func (s *Tienda) reembolsarComo(ctx context.Context, id int, motivo, estadoFinal string) (*ResultadoReembolso, error) {
 	pedido, err := s.pedidoPorID(ctx, id)
 	if err != nil {
 		return nil, err
@@ -1249,7 +1331,7 @@ func (s *Tienda) Reembolsar(ctx context.Context, idPedido, motivo string) (*Resu
 	}
 	// Solo se devuelve lo que se llego a cobrar. Un pedido pendiente (un PSE
 	// sin confirmar) o cancelado no tiene dinero que devolver.
-	if estado != "pagado" && estado != "enviado" && estado != "entregado" {
+	if !puedePasar("pedido", estado, estadoFinal) {
 		return nil, models.Conflicto(
 			"Solo se puede reembolsar un pedido cobrado. Este esta en estado «" + estado + "».")
 	}
@@ -1271,7 +1353,7 @@ func (s *Tienda) Reembolsar(ctx context.Context, idPedido, motivo string) (*Resu
 		PedidoID: strconv.Itoa(id),
 		PagoID:   strconv.Itoa(pago.Id),
 		Monto:    pago.Monto,
-		Estado:   "reembolsado",
+		Estado:   estadoFinal,
 		Mensaje:  "Se devolvieron " + formatearMonto(pago.Monto) + ".",
 	}
 
@@ -1280,7 +1362,7 @@ func (s *Tienda) Reembolsar(ctx context.Context, idPedido, motivo string) (*Resu
 		slog.Error("dinero devuelto pero el pago no quedo marcado",
 			"pedido", id, "pago", pago.Id, "error", err)
 	}
-	if idEstado, err := s.catalogo.IDEstado(ctx, "pedido", "reembolsado"); err == nil {
+	if idEstado, err := s.catalogo.IDEstado(ctx, "pedido", estadoFinal); err == nil {
 		if err := s.tienda.Fijar(ctx, "facturacion/"+strconv.Itoa(id),
 			map[string]any{"IdEstado": idEstado}); err != nil {
 			slog.Error("dinero devuelto pero el pedido no quedo marcado",
@@ -1291,6 +1373,12 @@ func (s *Tienda) Reembolsar(ctx context.Context, idPedido, motivo string) (*Resu
 	// 4. Reponer el stock.
 	res.StockRepuesto = s.reponerStockDe(ctx, id) == nil
 	return res, nil
+}
+
+// ReponerStock devuelve al catalogo las unidades de un pedido (lo usa Pagos
+// cuando un PSE de pedido se rechaza: el stock estaba reservado).
+func (s *Tienda) ReponerStock(ctx context.Context, idPedido int) error {
+	return s.reponerStockDe(ctx, idPedido)
 }
 
 // pedidoPorID lee un pedido activo.

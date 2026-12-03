@@ -47,6 +47,7 @@ type filaOferta struct {
 	Direccion          string      `json:"Direccion"`
 	Ciudad             string      `json:"Ciudad"`
 	TarifaHora         float64     `json:"TarifaHora"`
+	PeriodoPago        string      `json:"PeriodoPago"`
 	HorarioDescripcion string      `json:"HorarioDescripcion"`
 	IdModalidadTrabajo int         `json:"IdModalidadTrabajo"`
 	IdEstado           int         `json:"IdEstado"`
@@ -80,6 +81,7 @@ func (s *Ofertas) aDominio(ctx context.Context, f filaOferta) (models.Oferta, er
 		Titulo:           f.Titulo,
 		Descripcion:      f.Descripcion,
 		PrecioHora:       f.TarifaHora,
+		PeriodoPago:      PeriodoDe(f.PeriodoPago),
 		Moneda:           "COP",
 		Horario:          f.HorarioDescripcion,
 		Direccion:        f.Direccion,
@@ -261,6 +263,12 @@ func coincide(o models.Oferta, f models.FiltrosOferta) bool {
 	if len(f.Modalidad) > 0 && !contiene(f.Modalidad, o.Modalidad) {
 		return false
 	}
+	if !coincideOficio(o.Etiquetas, f.Oficio) {
+		return false
+	}
+	if len(f.Dias) > 0 && !algunDia(diasDeHorario(o.Horario), f.Dias) {
+		return false
+	}
 	if b := strings.TrimSpace(strings.ToLower(f.Busqueda)); b != "" {
 		if !strings.Contains(strings.ToLower(o.Titulo), b) &&
 			!strings.Contains(strings.ToLower(o.Direccion), b) &&
@@ -377,11 +385,13 @@ func (s *Ofertas) Crear(ctx context.Context, idEmpleador string, o models.Oferta
 	if err != nil || empleador <= 0 {
 		return nil, models.Validacion("Identificador de empleador invalido.")
 	}
+	o.PeriodoPago = PeriodoDe(string(o.PeriodoPago))
 	for _, err := range []error{
 		ValidarTexto("titulo", "El titulo", o.Titulo, 5, 100),
 		ValidarTexto("descripcion", "La descripcion", o.Descripcion, 0, 1000),
 		ValidarDireccion("direccion", o.Direccion),
-		ValidarTarifa("precioHora", o.PrecioHora),
+		ValidarPeriodo("periodoPago", o.PeriodoPago),
+		ValidarPago("precioHora", o.PrecioHora, o.PeriodoPago),
 		ValidarHorario("horario", o.Horario),
 	} {
 		if err != nil {
@@ -428,6 +438,7 @@ func (s *Ofertas) Crear(ctx context.Context, idEmpleador string, o models.Oferta
 		"Direccion":          strings.TrimSpace(o.Direccion),
 		"Ciudad":             strings.TrimSpace(o.Ciudad),
 		"TarifaHora":         o.PrecioHora,
+		"PeriodoPago":        o.PeriodoPago,
 		"TarifaJornada":      0,
 		"HorarioDescripcion": strings.TrimSpace(o.Horario),
 		"IdModalidadTrabajo": idModalidad,

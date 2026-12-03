@@ -94,12 +94,13 @@ func configurar() error {
 	// metodo; integrar uno real es anadir aqui un tipo que cumpla el contrato,
 	// sin tocar el codigo que cobra.
 	//
-	// Hoy tarjeta, PSE, Nequi y Daviplata usan la pasarela simulada porque no
-	// hay credenciales de ningun proveedor. El saldo interno si mueve dinero
-	// de verdad: vive en nuestra base.
+	// Hoy tarjeta y PSE usan la pasarela simulada porque no hay credenciales de
+	// ningun proveedor. El saldo interno si mueve dinero de verdad: vive en
+	// nuestra base. Nequi y Daviplata se retiraron (Jobsy_Front#91): sin
+	// pasarela registrada, el MID los rechaza como metodo de pago.
 	monedero := services.NuevoMonedero(tienda)
 	registroPago := services.NuevoRegistroPasarelas()
-	for _, metodo := range []string{"tarjeta", "pse", "nequi", "daviplata"} {
+	for _, metodo := range []string{"tarjeta", "pse"} {
 		registroPago.Registrar(services.NuevaPasarelaSimulada(metodo, 150*time.Millisecond))
 	}
 	registroPago.Registrar(services.NuevaPasarelaSaldo(monedero))
@@ -120,13 +121,15 @@ func configurar() error {
 	svcAuth := services.NuevoServicioAuth(cfg.JWTSecreto, cfg.JWTDuracion)
 	avisos := services.NuevoNotificaciones(usuarios, catSvc)
 	svcOfertas := services.NuevoOfertas(empleo, catSvc)
-	svcEmpleados := services.NuevoEmpleados(core, empleo, catSvc)
+	svcEmpleados := services.NuevoEmpleados(core, empleo, catSvc).ConPrivacidad(usuarios)
 	svcPostulaciones := services.NuevoPostulaciones(empleo, catSvc).ConAvisos(avisos)
-	svcPagos := services.NuevoPagos(tienda, catSvc, registroPago, monedero)
-	svcTienda := services.NuevoTienda(tienda, catSvc, svcPagos)
+	// El PSE simulado lleva a la pagina «Banco de pruebas» del front (MID#32).
+	svcPagos := services.NuevoPagos(tienda, catSvc, registroPago, monedero).ConPortalDemo(cfg.URLFront)
+	svcTienda := services.NuevoTienda(tienda, catSvc, svcPagos).ConAvisos(avisos)
+	svcPagos.ConReposicion(svcTienda.ReponerStock)
 	svcCuentas := services.NuevoCuentas(core, svcAuth).ConPerfil(services.NuevoPerfilRegistro(core, empleo, cat, catSvc)).
 		ConCorreo(services.NuevoCorreo(cfg), cfg.URLFront)
-	controllers.Configurar(&controllers.Servicios{
+	servicios := &controllers.Servicios{
 		Cfg:              cfg,
 		Auth:             svcAuth,
 		Cuentas:          svcCuentas,
@@ -140,7 +143,7 @@ func configurar() error {
 		Monedero:         monedero,
 		Suscripciones:    services.NuevoSuscripciones(susc, catSvc),
 		Soporte:          services.NuevoSoporte(soporte, catSvc).ConUsuarios(core),
-		Admin:            services.NuevoAdmin(tienda, core, catSvc, svcTienda),
+		Admin:            services.NuevoAdmin(tienda, core, catSvc, svcTienda).ConEmpleo(empleo),
 		Auditoria:        services.NuevaAuditoria(soporte, svcCuentas),
 		Contrataciones:   services.NuevoContrataciones(empleo, catSvc, svcPagos).ConAvisos(avisos).ConUsuarios(core),
 		Resenas:          services.NuevoResenas(empleo, catSvc),
@@ -153,7 +156,13 @@ func configurar() error {
 		Carrito:          services.NuevoCarrito(tienda, catSvc),
 		MetodosGuardados: services.NuevoMetodosGuardados(tienda, catSvc),
 		PerfilEmpleado:   services.NuevoPerfilEmpleado(empleo, catSvc),
-	})
+	}
+	servicios.Baja = &services.Baja{
+		Cuentas: servicios.Cuentas, Contrataciones: servicios.Contrataciones, Empleador: servicios.Empleador,
+		Postulaciones: servicios.Postulaciones, Suscripciones: servicios.Suscripciones, Carrito: servicios.Carrito,
+		Monedero: servicios.Monedero, Soporte: servicios.Soporte, Tienda: servicios.Tienda,
+	}
+	controllers.Configurar(servicios)
 
 	slog.Info("middleware listo",
 		"puerto", cfg.Puerto,

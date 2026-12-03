@@ -54,9 +54,14 @@ type PeticionRegistro struct {
 	Documento       string      `json:"documento,omitempty"`
 	Ciudad          string      `json:"ciudad,omitempty"`
 	Barrio          string      `json:"barrio,omitempty"`
+	// DistanciaKm se retiro (Jobsy_Front#93): se acepta para no romper clientes
+	// viejos con DisallowUnknownFields, y se descarta.
 	DistanciaKm     float64     `json:"distanciaKm,omitempty"`
 	Modalidades     []Modalidad `json:"modalidades,omitempty"`
 	Experiencia     string      `json:"experiencia,omitempty"`
+	// AniosExperiencia es un dato aparte (0-60): antes se deducia del primer
+	// numero de Experiencia, y «Trabaje en 2 casas» daba 2 anos.
+	AniosExperiencia *int `json:"aniosExperiencia,omitempty"`
 	Especialidades  []string    `json:"especialidades,omitempty"`
 
 	// Documentos que acepto con las casillas del registro; se guardan en la

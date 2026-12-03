@@ -23,6 +23,26 @@ type Pagos struct {
 	catalogo *Catalogo
 	registro *RegistroPasarelas
 	monedero *Monedero
+
+	// portalDemo es el origen del front: el PSE simulado redirige a su pagina
+	// «Banco de pruebas» en vez de a un dominio .example inexistente (MID#32).
+	portalDemo string
+	// confirmaciones serializa la resolucion de un mismo pago.
+	confirmaciones Cerrojos
+	// reponer devuelve el stock reservado de un pedido cuyo PSE se rechaza.
+	reponer func(ctx context.Context, idPedido int) error
+}
+
+// ConReposicion fija como devolver el stock de un pedido cuyo pago se rechaza.
+func (p *Pagos) ConReposicion(f func(ctx context.Context, idPedido int) error) *Pagos {
+	p.reponer = f
+	return p
+}
+
+// ConPortalDemo activa la pagina de banco de pruebas para el PSE simulado.
+func (p *Pagos) ConPortalDemo(urlFront string) *Pagos {
+	p.portalDemo = strings.TrimRight(urlFront, "/")
+	return p
 }
 
 // NuevoPagos crea el servicio de pagos con el upstream de tienda, el catalogo,
@@ -106,6 +126,10 @@ func (p *Pagos) MetodosDisponibles(ctx context.Context) ([]map[string]any, error
 			continue
 		}
 		_, err := p.registro.Para(f.Nombre)
+		// Sin pasarela no se ofrece (Nequi y Daviplata se retiraron).
+		if err != nil && f.Nombre != "saldo_jobsy" {
+			continue
+		}
 		out = append(out, map[string]any{
 			"id":          strconv.Itoa(f.Id),
 			"nombre":      f.Nombre,
@@ -126,7 +150,7 @@ func (p *Pagos) MetodosDisponibles(ctx context.Context) ([]map[string]any, error
 // silencio.
 func (p *Pagos) Cobrar(ctx context.Context, idUsuario int, correo string, idPedido int, idContratacion *int, monto float64, d DatosPago) (*ResultadoPago, error) {
 	if monto <= 0 {
-		return nil, models.Validacion("El monto debe ser mayor que cero.")
+		return nil, models.Validacion("El monto debe ser mayor que cero.").ConCampo("monto", "Mayor que cero.")
 	}
 
 	via, err := p.registro.Para(d.Metodo)
@@ -156,9 +180,9 @@ func (p *Pagos) Recargar(ctx context.Context, idUsuario int, correo string, mont
 	if monto < 10000 || monto > 2000000 {
 		return nil, models.Validacion("La recarga debe estar entre $10.000 y $2.000.000.").ConCampo("monto", "Fuera de rango.")
 	}
-	// Solo tarjeta: PSE confirma despues por notificacion y ese flujo acredita pedidos, no saldo.
-	if d.Metodo != "tarjeta" {
-		return nil, models.Validacion("Por ahora el saldo solo se recarga con tarjeta.").ConCampo("metodoPago", "Usa tarjeta.")
+	// Tarjeta abona al momento; PSE abona cuando el banco confirma (Confirmar).
+	if d.Metodo != "tarjeta" && d.Metodo != "pse" {
+		return nil, models.Validacion("El saldo se recarga con tarjeta o PSE.").ConCampo("metodoPago", "Usa tarjeta o PSE.")
 	}
 	via, err := p.registro.Para(d.Metodo)
 	if err != nil {
@@ -230,6 +254,11 @@ func (p *Pagos) cobrar(ctx context.Context, idUsuario int, correo, referencia st
 	var creado filaPago
 	if err := p.tienda.Post(ctx, "pagos", cuerpo, &creado); err != nil {
 		return nil, models.Interno(err)
+	}
+	// El PSE simulado no tiene portal real: se usa la pagina de pruebas del
+	// front, que conoce el pago y deja aprobarlo o rechazarlo.
+	if res.URLRedireccion != "" && p.portalDemo != "" && strings.HasPrefix(res.ReferenciaExterna, "SIM-") {
+		res.URLRedireccion = p.portalDemo + "/tienda/banco-demo?pago=" + strconv.Itoa(creado.Id)
 	}
 
 	// El movimiento contable solo tiene sentido si el dinero se capturo.
@@ -316,6 +345,12 @@ func (p *Pagos) Confirmar(ctx context.Context, idPago string, aprobado bool) (*R
 	if err != nil {
 		return nil, err
 	}
+	// Una notificacion repetida (o dos clics en el banco de pruebas) no debe
+	// volver a mover pedido, saldo ni transacciones: solo se resuelve un pago
+	// pendiente, y de a uno.
+	l := p.confirmaciones.De(strconv.Itoa(id))
+	l.Lock()
+	defer l.Unlock()
 
 	var filas []filaPago
 	o := &OpcionesUpstream{Query: map[string][]string{}}
@@ -328,6 +363,11 @@ func (p *Pagos) Confirmar(ctx context.Context, idPago string, aprobado bool) (*R
 		return nil, models.NoEncontrado("ese pago")
 	}
 	f := filas[0]
+	if actual, err := p.catalogo.EstadoDesdeID(ctx, f.IdEstado); err != nil {
+		return nil, err
+	} else if actual != "pendiente" {
+		return nil, models.Conflicto("Ese pago ya fue resuelto («" + actual + "»).")
+	}
 
 	estado := "rechazado"
 	if aprobado {
@@ -342,8 +382,17 @@ func (p *Pagos) Confirmar(ctx context.Context, idPago string, aprobado bool) (*R
 		return nil, err
 	}
 
+	// Sin pedido ni contratacion, el pago es una recarga de saldo.
+	recarga := f.IdPedidos == nil && (f.IdContrataciones == nil || *f.IdContrataciones == 0)
 	if aprobado {
-		_ = p.registrarTransaccion(ctx, f.IdUsuarios, f.Id, f.Monto, "egreso", "Pago confirmado")
+		if recarga {
+			_ = p.registrarTransaccion(ctx, f.IdUsuarios, f.Id, f.Monto, "ingreso", "Recarga de saldo confirmada")
+			if err := p.monedero.Recargar(ctx, f.IdUsuarios, f.Monto); err != nil {
+				return nil, models.Interno(fmt.Errorf("recarga PSE %d aprobada sin abonar: %w", f.Id, err))
+			}
+		} else {
+			_ = p.registrarTransaccion(ctx, f.IdUsuarios, f.Id, f.Monto, "egreso", "Pago confirmado")
+		}
 	}
 
 	// Confirmar el pago no bastaba: el pedido se quedaba en «pendiente» para
@@ -364,6 +413,12 @@ func (p *Pagos) Confirmar(ctx context.Context, idPago string, aprobado bool) (*R
 				slog.Error("pago confirmado pero el pedido no cambio de estado",
 					"pago", f.Id, "pedido", f.IdPedidos.Id, "estado", nombre, "error", err)
 			}
+			// El checkout reservo el stock al crear el pedido: un PSE rechazado lo libera.
+			if !aprobado && p.reponer != nil {
+				if err := p.reponer(ctx, f.IdPedidos.Id); err != nil {
+					slog.Error("pse rechazado sin reponer stock", "pedido", f.IdPedidos.Id, "error", err)
+				}
+			}
 		}
 	}
 
@@ -373,6 +428,33 @@ func (p *Pagos) Confirmar(ctx context.Context, idPago string, aprobado bool) (*R
 		Mensaje:    "Pago " + estado + ".",
 		Referencia: f.ReferenciaExt,
 	}, nil
+}
+
+// ConfirmarDemo resuelve un PSE del banco de pruebas: solo con la pasarela
+// simulada y solo el dueno del pago.
+func (p *Pagos) ConfirmarDemo(ctx context.Context, idUsuario, idPago string, aprobado bool) (*ResultadoPago, error) {
+	if p.portalDemo == "" {
+		return nil, models.NoImplementado("El banco de pruebas no esta activo.")
+	}
+	usuario, err := IDNumerico(idUsuario)
+	if err != nil {
+		return nil, err
+	}
+	id, err := IDNumerico(idPago)
+	if err != nil {
+		return nil, err
+	}
+	var filas []filaPago
+	o := &OpcionesUpstream{Query: map[string][]string{}}
+	o.Query.Set("query", QueryBeego(map[string]string{"Id": strconv.Itoa(id)}))
+	o.Query.Set("limit", "1")
+	if err := p.tienda.Get(ctx, "pagos", o, &filas); err != nil {
+		return nil, err
+	}
+	if len(filas) == 0 || filas[0].IdUsuarios != usuario || !strings.HasPrefix(filas[0].ReferenciaExt, "SIM-") {
+		return nil, models.NoEncontrado("ese pago")
+	}
+	return p.Confirmar(ctx, idPago, aprobado)
 }
 
 // Mios devuelve el historial de pagos del usuario.

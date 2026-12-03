@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"strconv"
 	"strings"
 	"sync"
@@ -30,6 +31,9 @@ type Cuentas struct {
 
 	muEnvios    sync.Mutex
 	ultimoEnvio map[string]time.Time
+
+	ses      sesiones
+	intentos intentosLogin
 }
 
 // ConCorreo activa el envio del enlace de recuperacion de contrasena.
@@ -48,7 +52,11 @@ func (c *Cuentas) ConPerfil(p *PerfilRegistro) *Cuentas {
 // NuevoCuentas crea el servicio de cuentas sobre Core_api y el servicio de
 // autenticacion.
 func NuevoCuentas(core *ClienteUpstream, a *ServicioAuth) *Cuentas {
-	return &Cuentas{core: core, auth: a}
+	c := &Cuentas{core: core, auth: a, ses: sesiones{estado: map[int]estadoSesion{}}}
+	if a != nil {
+		a.ConVerificacion(c.SesionVigente)
+	}
+	return c
 }
 
 type filaRol struct {
@@ -83,6 +91,7 @@ type filaCredencial struct {
 	Bloqueado        bool       `json:"Bloqueado"`
 	Activo           bool       `json:"Activo"`
 	TokenExpiraEn    *time.Time `json:"TokenExpiraEn"`
+	VersionSesion    int        `json:"VersionSesion"`
 }
 
 // rolDesdeBase traduce el nombre del rol de la base al del frontend.
@@ -123,7 +132,7 @@ func (c *Cuentas) aDominio(f filaUsuarioCompleto) models.Usuario {
 		Telefono:      f.Telefono,
 		Rol:           rol,
 		FotoURL:       f.FotoUrl,
-		Verificado:    f.PerfilPublico,
+		// Se completa con verificado(): sale de los documentos aprobados.
 		Ciudad:        f.Ciudad,
 		FechaRegistro: f.CreadoEn,
 	}
@@ -185,6 +194,12 @@ func (c *Cuentas) Login(ctx context.Context, p models.PeticionLogin) (*models.Re
 			ConCampo("password", "Obligatoria.")
 	}
 
+	// Tras MaxIntentosLogin fallos seguidos el correo espera BloqueoLogin,
+	// aunque la contrasena ahora sea la buena. Mismo trato si la cuenta no existe.
+	if c.intentos.bloqueado(p.Usuario) {
+		return nil, &models.Error{Codigo: models.CodLimite, Status: http.StatusTooManyRequests,
+			Mensaje: "Demasiados intentos fallidos. Espera 15 minutos e intenta de nuevo."}
+	}
 	usuario, err := c.porCorreo(ctx, p.Usuario)
 	if err != nil {
 		return nil, err
@@ -193,6 +208,7 @@ func (c *Cuentas) Login(ctx context.Context, p models.PeticionLogin) (*models.Re
 		// Se gasta el mismo tiempo que en una comparacion real para que la
 		// latencia no revele si la cuenta existe.
 		c.auth.HashFalso(p.Password)
+		c.intentos.fallo(p.Usuario)
 		return nil, models.NoAutorizado("Correo o contrasena incorrectos.")
 	}
 
@@ -202,17 +218,32 @@ func (c *Cuentas) Login(ctx context.Context, p models.PeticionLogin) (*models.Re
 	}
 	if cred == nil || !cred.Activo {
 		c.auth.HashFalso(p.Password)
+		c.intentos.fallo(p.Usuario)
 		return nil, models.NoAutorizado("Correo o contrasena incorrectos.")
 	}
+	if err := c.auth.Verificar(cred.PasswordHash, p.Password); err != nil {
+		c.intentos.fallo(p.Usuario)
+		// Contador persistente, para soporte y auditoria; si falla, el bloqueo en memoria sigue.
+		if e := c.core.Fijar(ctx, "credenciales/"+strconv.Itoa(cred.Id), map[string]any{
+			"IntentosFallidos": cred.IntentosFallidos + 1}); e != nil {
+			slog.Warn("no se pudo anotar el intento fallido", "credencial", cred.Id, "error", e)
+		}
+		slog.Warn("login fallido", "credencial", cred.Id, "intentos", cred.IntentosFallidos+1)
+		return nil, err
+	}
+	// El bloqueo de soporte se dice solo a quien conoce la contrasena: antes
+	// de verificarla, revelaba que cuentas estaban bloqueadas.
 	if cred.Bloqueado {
 		return nil, models.Prohibido("Tu cuenta esta bloqueada. Contacta a soporte.")
 	}
-	if err := c.auth.Verificar(cred.PasswordHash, p.Password); err != nil {
-		return nil, err
+	c.intentos.acierto(p.Usuario)
+	if cred.IntentosFallidos > 0 {
+		_ = c.core.Fijar(ctx, "credenciales/"+strconv.Itoa(cred.Id), map[string]any{"IntentosFallidos": 0})
 	}
 
 	u := c.aDominio(*usuario)
-	token, _, err := c.auth.Emitir(u)
+	u.Verificado = c.perfil.Verificado(ctx, usuario.Id)
+	token, _, err := c.auth.Emitir(u, cred.VersionSesion)
 	if err != nil {
 		return nil, err
 	}
@@ -367,9 +398,6 @@ func validarRegistro(p models.PeticionRegistro) error {
 		n := normalizar(p.Nacionalidad)
 		errs = append(errs, ValidarDocumento("documento", p.Documento, n == "" || n == "colombiana"))
 	}
-	if p.DistanciaKm != 0 {
-		errs = append(errs, ValidarRango("distanciaKm", "La distancia", p.DistanciaKm, 1, DistanciaMax))
-	}
 	for _, err := range errs {
 		if err != nil {
 			return err
@@ -505,11 +533,14 @@ func (c *Cuentas) RestablecerPassword(ctx context.Context, token, nueva string) 
 	if err != nil {
 		return err
 	}
-	return c.core.Fijar(ctx, "credenciales/"+strconv.Itoa(cred.Id), map[string]any{
+	if cred.IdUsuarios != nil {
+		defer c.olvidarSesion(cred.IdUsuarios.Id)
+	}
+	return c.core.Fijar(ctx, "credenciales/"+strconv.Itoa(cred.Id), revocando(&cred, map[string]any{
 		"PasswordHash":     hash,
 		"TokenReset":       "",
 		"IntentosFallidos": 0,
-	})
+	}))
 }
 
 // hashTokenReset es lo que se guarda y se busca en credenciales.token_reset.
@@ -552,10 +583,11 @@ func (c *Cuentas) DarDeBaja(ctx context.Context, idUsuario, password string) err
 			ConCampo("password", "No coincide.")
 	}
 
-	if err := c.core.Fijar(ctx, "credenciales/"+strconv.Itoa(cred.Id), map[string]any{
+	defer c.olvidarSesion(id)
+	if err := c.core.Fijar(ctx, "credenciales/"+strconv.Itoa(cred.Id), revocando(cred, map[string]any{
 		"Activo":     false,
 		"TokenReset": "",
-	}); err != nil {
+	})); err != nil {
 		return err
 	}
 	if err := c.core.Fijar(ctx, "usuarios/"+strconv.Itoa(id), map[string]any{
@@ -612,12 +644,14 @@ func (c *Cuentas) CambiarPassword(ctx context.Context, idUsuario, actual, nueva 
 		return err
 	}
 	// Se limpia el token de recuperacion: si habia uno pendiente, dejar de
-	// aceptarlo es parte de cambiar la contrasena.
-	return c.core.Fijar(ctx, "credenciales/"+strconv.Itoa(cred.Id), map[string]any{
+	// aceptarlo es parte de cambiar la contrasena. Y se revocan las sesiones:
+	// la de este equipo incluida, que el front renueva con un nuevo login.
+	defer c.olvidarSesion(id)
+	return c.core.Fijar(ctx, "credenciales/"+strconv.Itoa(cred.Id), revocando(cred, map[string]any{
 		"PasswordHash":     hash,
 		"TokenReset":       "",
 		"IntentosFallidos": 0,
-	})
+	}))
 }
 
 // Perfil devuelve el usuario autenticado.
@@ -631,6 +665,7 @@ func (c *Cuentas) Perfil(ctx context.Context, idUsuario string) (*models.Usuario
 		return nil, err
 	}
 	u := c.aDominio(*f)
+	u.Verificado = c.perfil.Verificado(ctx, id)
 	return &u, nil
 }
 
@@ -720,9 +755,6 @@ func (c *Cuentas) ActualizarPerfil(ctx context.Context, idUsuario string, cambio
 			ValidarTexto("barrio", "El barrio", empleo.Barrio, 0, 100),
 			ValidarTexto("experiencia", "La experiencia", empleo.Experiencia, 0, 1000),
 		}
-		if empleo.DistanciaKm != 0 {
-			errs = append(errs, ValidarRango("distanciaKm", "La distancia", empleo.DistanciaKm, 1, DistanciaMax))
-		}
 		for _, err := range errs {
 			if err != nil {
 				return nil, err
@@ -783,5 +815,6 @@ func (c *Cuentas) ActualizarPerfil(ctx context.Context, idUsuario string, cambio
 		return nil, err
 	}
 	u := c.aDominio(*completo)
+	u.Verificado = c.perfil.Verificado(ctx, id)
 	return &u, nil
 }

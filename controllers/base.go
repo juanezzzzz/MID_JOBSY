@@ -18,6 +18,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strconv"
 
 	"github.com/beego/beego/v2/server/web"
@@ -58,6 +59,7 @@ type Servicios struct {
 	Soporte          *services.Soporte
 	Admin            *services.Admin
 	Auditoria        *services.Auditoria
+	Baja             *services.Baja
 }
 
 var svc *Servicios
@@ -116,11 +118,17 @@ func (c *BaseController) Fallo(err error) {
 // LeerJSON deserializa el body rechazando campos desconocidos, para que un
 // typo del cliente no pase silenciosamente. El limite de tamano lo pone
 // Beego con maxmemory en app.conf.
+var reCampoDesconocido = regexp.MustCompile(`unknown field "([^"]+)"`)
+
 func (c *BaseController) LeerJSON(destino any) error {
 	dec := json.NewDecoder(bytes.NewReader(c.Ctx.Input.RequestBody))
 	dec.DisallowUnknownFields()
 
 	if err := dec.Decode(destino); err != nil {
+		// json: unknown field "x" -> se dice cual sobra.
+		if m := reCampoDesconocido.FindStringSubmatch(err.Error()); m != nil {
+			return models.Validacion("El campo «"+m[1]+"» no se reconoce.").ConCampo(m[1], "Campo desconocido.").Con(err)
+		}
 		return models.Validacion("El cuerpo de la peticion no es JSON valido.").Con(err)
 	}
 	// Un segundo objeto pegado al primero es casi siempre un error del cliente.
@@ -164,7 +172,30 @@ func (c *SesionController) Prepare() {
 		c.Fallo(err)
 		c.StopRun()
 	}
+	if err := svc.Auth.Vigente(c.Contexto(), claims); err != nil {
+		c.Fallo(err)
+		c.StopRun()
+	}
 	c.Ctx.Request = c.Ctx.Request.WithContext(services.ConClaims(c.Ctx.Request.Context(), claims))
+}
+
+// UsuarioOpcional devuelve el id del usuario si la peticion trae un token
+// valido y vigente, o "" si es anonima: para rutas publicas que muestran mas
+// a quien tiene sesion. Un token invalido cuenta como anonimo.
+func (c *BaseController) UsuarioOpcional() string {
+	cab := c.Ctx.Input.Header("Authorization")
+	if cab == "" {
+		return ""
+	}
+	token, err := services.TokenDesdeCabecera(cab)
+	if err != nil {
+		return ""
+	}
+	cl, err := svc.Auth.Validar(token)
+	if err != nil || svc.Auth.Vigente(c.Contexto(), cl) != nil {
+		return ""
+	}
+	return cl.UsuarioID
 }
 
 // UsuarioActual devuelve el id del usuario del token.

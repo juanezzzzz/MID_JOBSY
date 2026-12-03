@@ -120,7 +120,7 @@ func ValidarAceptaciones(lista []models.AceptacionLegal, obligatorios ...string)
 		}
 	}
 	if len(lista) == 0 {
-		return "", models.Validacion("No hay documentos que aceptar.")
+		return "", models.Validacion("No hay documentos que aceptar.").ConCampo("aceptaciones", "Obligatorias.")
 	}
 	b, _ := json.Marshal(map[string]any{"documentos": lista})
 	return string(b), nil

@@ -50,7 +50,8 @@ func (f filaConfiguracion) aDominio() models.Configuracion {
 		HojaVidaVisible:      f.HvVisible,
 		AparecerEnBusquedas:  f.AparecerBusquedas,
 		MostrarUbicacion:     f.MostrarUbicacion,
-		DobleFactor:          f.DobleFactor,
+		// Sin flujo de segundo factor, nunca se informa como activo (Jobsy_Front#89).
+		DobleFactor: false,
 		NotifCorreo:          f.NotifCorreo,
 		NotifPlataforma:      f.NotifPlataforma,
 		NotifNuevasOfertas:   f.NotifNuevasOfertas,
@@ -138,7 +139,8 @@ func (s *Configuraciones) Actualizar(ctx context.Context, idUsuario string, c mo
 		"HvVisible":            c.HojaVidaVisible,
 		"AparecerBusquedas":    c.AparecerEnBusquedas,
 		"MostrarUbicacion":     c.MostrarUbicacion,
-		"DobleFactor":          c.DobleFactor,
+		// No se guarda una proteccion que el login no aplica (Jobsy_Front#89).
+		"DobleFactor": false,
 		"NotifCorreo":          c.NotifCorreo,
 		"NotifPlataforma":      c.NotifPlataforma,
 		"NotifNuevasOfertas":   c.NotifNuevasOfertas,

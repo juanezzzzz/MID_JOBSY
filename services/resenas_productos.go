@@ -3,6 +3,8 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -111,18 +113,9 @@ func (s *ResenasProductos) Publicar(ctx context.Context, idUsuario, idProducto s
 	if err := ValidarTexto("comentario", "El comentario", p.Comentario, 10, 1000); err != nil {
 		return nil, err
 	}
-	prod, err := s.shop.ProductoPorID(ctx, idProducto)
+	pid, err := s.Elegible(ctx, idUsuario, idProducto)
 	if err != nil {
 		return nil, err
-	}
-	pid, _ := strconv.Atoi(prod.ID)
-
-	previas, err := s.filas(ctx, map[string]string{"IdProductos": strconv.Itoa(pid), "IdUsuarios": strconv.Itoa(uid)})
-	if err != nil {
-		return nil, err
-	}
-	if len(previas) > 0 {
-		return nil, models.Conflicto("Ya publicaste una resena de este producto.")
 	}
 
 	autor := "Usuario de Jobsy"
@@ -134,19 +127,8 @@ func (s *ResenasProductos) Publicar(ctx context.Context, idUsuario, idProducto s
 		}
 	}
 
-	verificado := false
-	if pedidos, err := s.shop.MisPedidos(ctx, idUsuario); err == nil {
-		for _, ped := range pedidos {
-			if ped.Estado != "pagado" && ped.Estado != "enviado" && ped.Estado != "entregado" {
-				continue
-			}
-			for _, it := range ped.Items {
-				if it.ProductoID == prod.ID {
-					verificado = true
-				}
-			}
-		}
-	}
+	// Solo publica quien compro (Elegible): toda resena es de compra verificada.
+	verificado := true
 
 	fotos, _ := json.Marshal(append([]string{}, p.Fotos...))
 	var creada filaResenaProducto
@@ -160,6 +142,67 @@ func (s *ResenasProductos) Publicar(ctx context.Context, idUsuario, idProducto s
 	if creada.CreadoEn.IsZero() {
 		creada.CreadoEn = time.Now()
 	}
+	if err := s.recalcular(ctx, pid); err != nil {
+		slog.Warn("no se pudo recalcular la calificacion del producto", "producto", pid, "error", err)
+	}
 	r := creada.aDominio()
 	return &r, nil
+}
+
+// estadosQueHabilitanResena: el pedido se cobro y no se reembolso ni cancelo.
+// Mientras el ciclo de envio no cierre pedidos (MID#54), «pagado» habilita.
+var estadosQueHabilitanResena = map[string]bool{"pagado": true, "procesando": true, "enviado": true, "entregado": true}
+
+// Elegible comprueba, antes de subir fotos o escribir nada, que el usuario
+// puede resenar el producto: existe, lo compro en un pedido vigente y aun no
+// lo reseno. Devuelve el id numerico del producto.
+func (s *ResenasProductos) Elegible(ctx context.Context, idUsuario, idProducto string) (int, error) {
+	uid, err := IDNumerico(idUsuario)
+	if err != nil {
+		return 0, err
+	}
+	prod, err := s.shop.ProductoPorID(ctx, idProducto)
+	if err != nil {
+		return 0, err
+	}
+	pid, _ := strconv.Atoi(prod.ID)
+	previas, err := s.filas(ctx, map[string]string{"IdProductos": strconv.Itoa(pid), "IdUsuarios": strconv.Itoa(uid), "Activo": "true"})
+	if err != nil {
+		return 0, err
+	}
+	if len(previas) > 0 {
+		return 0, models.Conflicto("Ya publicaste una resena de este producto.")
+	}
+	pedidos, err := s.shop.MisPedidos(ctx, idUsuario)
+	if err != nil {
+		return 0, err
+	}
+	for _, ped := range pedidos {
+		if !estadosQueHabilitanResena[ped.Estado] {
+			continue
+		}
+		for _, it := range ped.Items {
+			if it.ProductoID == prod.ID {
+				return pid, nil
+			}
+		}
+	}
+	return 0, models.Prohibido("Solo puedes resenar productos que compraste (pedido pagado, enviado o entregado).")
+}
+
+// recalcular deja en el producto el promedio y el total de sus resenas activas.
+func (s *ResenasProductos) recalcular(ctx context.Context, pid int) error {
+	filas, err := s.filas(ctx, map[string]string{"IdProductos": strconv.Itoa(pid), "Activo": "true"})
+	if err != nil {
+		return err
+	}
+	suma := 0
+	for _, f := range filas {
+		suma += f.Calificacion
+	}
+	prom := 0.0
+	if len(filas) > 0 {
+		prom = math.Round(float64(suma)/float64(len(filas))*100) / 100
+	}
+	return s.tienda.Fijar(ctx, "productos/"+strconv.Itoa(pid), map[string]any{"RatingPromedio": prom, "TotalResenas": len(filas)})
 }
