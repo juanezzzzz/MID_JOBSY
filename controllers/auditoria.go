@@ -27,7 +27,7 @@ const (
 func Auditar(siguiente web.FilterFunc) web.FilterFunc {
 	return func(ctx *beecontext.Context) {
 		siguiente(ctx)
-		if svc == nil || svc.Auditoria == nil || ctx.Request.URL.Path == "/api/salud" {
+		if svc == nil || svc.Auditoria == nil {
 			return
 		}
 		e := eventoDesde(ctx, services.AccionPeticion)
@@ -35,11 +35,29 @@ func Auditar(siguiente web.FilterFunc) web.FilterFunc {
 		if e.Estado == 0 {
 			e.Estado = http.StatusOK
 		}
+		if omitirEnBitacora(ctx.Request, e.Estado) {
+			return
+		}
 		if d, ok := ctx.Input.GetData(datoAuditDetalle).(string); ok {
 			e.Detalle = d
 		}
 		svc.Auditoria.Encolar(e)
 	}
+}
+
+// CabeceraRefresco la manda el front en las consultas que hace solo, sin que
+// el usuario haga nada (refresco de listas, campana de avisos).
+const CabeceraRefresco = "X-Jobsy-Refresco"
+
+// omitirEnBitacora (MID#39): no se registran la salud ni los GET de refresco
+// automatico que salieron bien; un admin con Reportes abierto dejaba 720
+// filas por hora. Las escrituras y los fallos (401, 403, 5xx) se registran
+// siempre, lleven o no la cabecera.
+func omitirEnBitacora(r *http.Request, estado int) bool {
+	if r.URL.Path == "/api/salud" {
+		return true
+	}
+	return r.Method == http.MethodGet && r.Header.Get(CabeceraRefresco) == "1" && estado < 400
 }
 
 // eventoDesde arma la parte comun del evento a partir de la peticion.
