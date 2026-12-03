@@ -174,6 +174,12 @@ func (d *AlmacenEnDisco) Guardar(ctx context.Context, carpeta string, a Archivo,
 // Abrir devuelve un lector del archivo en ruta y su Content-Type. Valida la
 // ruta para impedir salirse del directorio de archivos.
 func (d *AlmacenEnDisco) Abrir(ctx context.Context, ruta string) (io.ReadCloser, string, error) {
+	// Solo se sirven las carpetas de subida: la raiz guarda tambien datos
+	// internos, como el respaldo de la auditoria.
+	carpeta, _, _ := strings.Cut(strings.TrimLeft(filepath.ToSlash(ruta), "/"), "/")
+	if _, ok := tiposPermitidos[carpeta]; !ok {
+		return nil, "", fmt.Errorf("carpeta no publica: %q", carpeta)
+	}
 	limpia, err := d.rutaSegura(ruta)
 	if err != nil {
 		return nil, "", err

@@ -121,6 +121,18 @@ MID_URL_FRONT=http://localhost:4200      # origen de los enlaces del correo
 Los puertos de los upstream los decide el mid: `Jobsy_API` no define ninguno por defecto
 (`httpport = ${VAR}` sin fallback), así que los 7 caen al 8080 de Beego y colisionan.
 
+### Bitácora de auditoría
+
+Cada petición se registra en `soporte.auditoria` desde una cola en memoria. Lo que no se puede
+escribir (Soporte_API caído, cola llena o apagado sin tiempo) va a
+`<dir_archivos>/.auditoria/pendiente.jsonl` (no se sirve por `/archivos`). Con `SIGTERM` el MID
+termina las peticiones en curso y escribe la cola dentro del plazo de apagado de 20 s.
+
+Reinyectar: al arrancar, el MID envía solo el contenido de `pendiente.jsonl` a Soporte_API y borra
+lo que entra; lo que vuelve a fallar queda para el siguiente arranque. Para forzarlo, reiniciar el
+MID cuando Soporte_API esté arriba. Antes de borrar el archivo a mano, contar sus líneas
+(`wc -l pendiente.jsonl`): cada una es una fila de la bitácora.
+
 ## Estado
 
 Hecho y verificado (compila, `go vet` limpio, tests en verde):

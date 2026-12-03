@@ -1,8 +1,15 @@
 package services
 
 import (
-	"context"
+	"bytes"
 	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
+	"context"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -22,6 +29,17 @@ type Auditoria struct {
 	soporte *ClienteUpstream
 	cuentas *Cuentas
 	cola    chan EventoAuditoria
+
+	// respaldo es un archivo JSONL donde va lo que no se pudo escribir en
+	// Soporte_API (caida, cola llena o apagado sin tiempo). Se reinyecta al
+	// arrancar. Vacio: sin respaldo, solo el log.
+	respaldo string
+	mu       sync.Mutex // protege cerrada y el archivo de respaldo
+	cerrada  bool
+	// sinTiempo hace que el escritor mande lo que queda al respaldo en vez
+	// de a Soporte_API: el apagado se quedo sin tiempo.
+	sinTiempo atomic.Bool
+	terminado chan struct{}
 }
 
 // EventoAuditoria es la fila tal como la espera Soporte_API (PascalCase).
@@ -62,33 +80,147 @@ var DocumentosLegales = map[string]bool{
 	"uso_imagen":              true,
 }
 
-// NuevaAuditoria arranca el escritor en segundo plano.
-func NuevaAuditoria(soporte *ClienteUpstream, cuentas *Cuentas) *Auditoria {
-	a := &Auditoria{soporte: soporte, cuentas: cuentas, cola: make(chan EventoAuditoria, 2000)}
+// NuevaAuditoria arranca el escritor en segundo plano. respaldo es la ruta
+// del JSONL de eventos pendientes; lo que haya de una ejecucion anterior se
+// reinyecta en segundo plano.
+func NuevaAuditoria(soporte *ClienteUpstream, cuentas *Cuentas, respaldo string) *Auditoria {
+	a := &Auditoria{
+		soporte: soporte, cuentas: cuentas, respaldo: respaldo,
+		cola: make(chan EventoAuditoria, 2000), terminado: make(chan struct{}),
+	}
 	go a.escribir()
+	go func() {
+		if n, err := a.Reinyectar(context.Background()); err != nil {
+			slog.Error("no se pudo reinyectar la auditoria pendiente", "error", err)
+		} else if n > 0 {
+			slog.Info("auditoria pendiente reinyectada", "eventos", n)
+		}
+	}()
 	return a
 }
 
-// shortcut: la cola vive en memoria; lo encolado se pierde si el proceso muere
-// antes de escribirlo. Si eso importa, escribir en linea o usar una cola durable.
+// shortcut: si el proceso muere de golpe (SIGKILL, corte de luz) lo que esta
+// en la cola se pierde; el apagado ordenado y las caidas de Soporte_API no.
 func (a *Auditoria) escribir() {
+	defer close(a.terminado)
 	for e := range a.cola {
+		if a.sinTiempo.Load() {
+			a.respaldar(e)
+			continue
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		if err := a.Guardar(ctx, e); err != nil {
-			slog.Error("no se pudo guardar la auditoria", "error", err, "evento", e)
+			slog.Error("no se pudo guardar la auditoria; va al respaldo", "error", err)
+			a.respaldar(e)
 		}
 		cancel()
 	}
 }
 
-// Encolar registra una peticion sin esperar. Si la cola esta llena el evento
-// va al log del proceso, que tambien se conserva.
+// Encolar registra una peticion sin esperar. Si la cola esta llena, o ya se
+// esta apagando, el evento va directo al respaldo.
 func (a *Auditoria) Encolar(e EventoAuditoria) {
-	select {
-	case a.cola <- e:
-	default:
-		slog.Warn("cola de auditoria llena; evento solo en el log", "evento", e)
+	a.mu.Lock()
+	cerrada := a.cerrada
+	if !cerrada {
+		select {
+		case a.cola <- e:
+			a.mu.Unlock()
+			return
+		default:
+		}
 	}
+	a.mu.Unlock()
+	slog.Warn("cola de auditoria llena o cerrada; evento al respaldo")
+	a.respaldar(e)
+}
+
+// Cerrar deja de aceptar eventos en la cola y espera a que se escriban los
+// pendientes. Si ctx vence antes, lo que queda va al respaldo.
+func (a *Auditoria) Cerrar(ctx context.Context) {
+	a.mu.Lock()
+	if !a.cerrada {
+		a.cerrada = true
+		close(a.cola)
+	}
+	a.mu.Unlock()
+	select {
+	case <-a.terminado:
+	case <-ctx.Done():
+		a.sinTiempo.Store(true)
+		<-a.terminado // escribir en disco es rapido
+	}
+}
+
+// respaldar agrega el evento al JSONL de pendientes. Sin respaldo
+// configurado, o si falla, queda al menos en el log del proceso.
+func (a *Auditoria) respaldar(e EventoAuditoria) {
+	if a.respaldo == "" {
+		slog.Warn("evento de auditoria sin respaldo; solo en el log", "evento", e)
+		return
+	}
+	linea, _ := json.Marshal(e)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	err := os.MkdirAll(filepath.Dir(a.respaldo), 0o700)
+	var f *os.File
+	if err == nil {
+		f, err = os.OpenFile(a.respaldo, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	}
+	if err == nil {
+		_, err = f.Write(append(linea, '\n'))
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+	}
+	if err != nil {
+		slog.Error("no se pudo respaldar el evento de auditoria; solo en el log", "error", err, "evento", e)
+	}
+}
+
+// Reinyectar escribe en Soporte_API los eventos del respaldo y devuelve
+// cuantos entraron. Los que vuelven a fallar quedan en el respaldo.
+func (a *Auditoria) Reinyectar(ctx context.Context) (int, error) {
+	if a.respaldo == "" {
+		return 0, nil
+	}
+	// Se aparta el archivo para que lo que llegue mientras tanto no se mezcle.
+	procesando := a.respaldo + ".procesando"
+	a.mu.Lock()
+	err := os.Rename(a.respaldo, procesando)
+	a.mu.Unlock()
+	if errors.Is(err, fs.ErrNotExist) {
+		// Puede quedar uno de una reinyeccion interrumpida.
+		if _, e := os.Stat(procesando); e != nil {
+			return 0, nil
+		}
+	} else if err != nil {
+		return 0, err
+	}
+	datos, err := os.ReadFile(procesando)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, linea := range bytes.Split(datos, []byte("\n")) {
+		if len(bytes.TrimSpace(linea)) == 0 {
+			continue
+		}
+		var e EventoAuditoria
+		if err := json.Unmarshal(linea, &e); err != nil {
+			slog.Error("linea de auditoria pendiente ilegible", "linea", string(linea))
+			continue
+		}
+		c, cancel := context.WithTimeout(ctx, 10*time.Second)
+		err := a.Guardar(c, e)
+		cancel()
+		if err != nil {
+			a.respaldar(e)
+			continue
+		}
+		n++
+	}
+	return n, os.Remove(procesando)
 }
 
 // Guardar escribe el evento y espera la confirmacion de la base.
