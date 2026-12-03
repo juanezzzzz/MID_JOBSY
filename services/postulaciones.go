@@ -326,8 +326,18 @@ func (s *Postulaciones) Retirar(ctx context.Context, idEmpleado, idPostulacion s
 	if filas[0].IdEmpleado != empleado {
 		return models.Prohibido("")
 	}
-
-	return s.empleo.Fijar(ctx, "postulaciones/"+strconv.Itoa(id), map[string]any{"Activo": false})
+	actual, err := s.catalogo.EstadoDesdeID(ctx, filas[0].IdEstado)
+	if err != nil {
+		return err
+	}
+	if !puedePasar("postulacion", actual, "cancelado") {
+		return models.Conflicto("Esa postulacion ya esta «" + actual + "»: no se puede retirar.")
+	}
+	idEstado, err := s.catalogo.IDEstado(ctx, "postulacion", "cancelado")
+	if err != nil {
+		return err
+	}
+	return s.empleo.Fijar(ctx, "postulaciones/"+strconv.Itoa(id), map[string]any{"Activo": false, "IdEstado": idEstado})
 }
 
 type erroresHV string

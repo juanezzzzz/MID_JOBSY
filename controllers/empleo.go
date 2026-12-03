@@ -300,3 +300,27 @@ func (c *EmpleoController) FinalizarContratacion() {
 	}
 	c.Responder(http.StatusOK, dato)
 }
+
+// CancelarContratacion anula la contratacion :id con un motivo; puede hacerlo
+// cualquiera de las partes mientras este activa.
+// POST /api/empleo/contrataciones/:id/cancelar con {"motivo"}.
+func (c *EmpleoController) CancelarContratacion() {
+	id, err := c.UsuarioActual()
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	var p struct {
+		Motivo string `json:"motivo"`
+	}
+	if err := c.LeerJSON(&p); err != nil {
+		c.Fallo(err)
+		return
+	}
+	dato, err := svc.Contrataciones.Cancelar(c.Contexto(), id, c.ParamID(), p.Motivo)
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	c.Responder(http.StatusOK, dato)
+}

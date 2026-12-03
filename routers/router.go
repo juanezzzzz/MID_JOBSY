@@ -100,6 +100,7 @@ func init() {
 	beego.Router("/api/empleo/contrataciones/directa", &controllers.EmpleoController{}, "post:ContratarDirecto")
 	beego.Router("/api/empleo/contrataciones/:id", &controllers.EmpleoController{}, "get:DetalleContratacion")
 	beego.Router("/api/empleo/contrataciones/:id/finalizar", &controllers.EmpleoController{}, "post:FinalizarContratacion")
+	beego.Router("/api/empleo/contrataciones/:id/cancelar", &controllers.EmpleoController{}, "post:CancelarContratacion")
 
 	beego.Router("/api/tienda/pedidos", &controllers.TiendaController{}, "post:CrearPedido")
 	beego.Router("/api/tienda/pedidos/mios", &controllers.TiendaController{}, "get:MisPedidos")

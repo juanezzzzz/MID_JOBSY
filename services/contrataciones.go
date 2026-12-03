@@ -25,6 +25,10 @@ type Contrataciones struct {
 	pagos    *Pagos
 	avisos   *Notificaciones
 	core     *ClienteUpstream
+
+	// cerrojos serializa los cambios de estado de una misma contratacion y
+	// el contador de trabajos de un mismo empleado.
+	cerrojos Cerrojos
 }
 
 // ConAvisos activa la notificacion al empleado cuando lo contratan.
@@ -293,6 +297,11 @@ func (s *Contrataciones) Crear(ctx context.Context, idEmpleador string, p Petici
 	if post.IdOfertas == nil {
 		return nil, models.Upstream("empleo", errPostSinOferta)
 	}
+	if actual, err := s.catalogo.EstadoDesdeID(ctx, post.IdEstado); err != nil {
+		return nil, err
+	} else if actual != "aceptado" && !puedePasar("postulacion", actual, "aceptado") {
+		return nil, models.Conflicto("Esa postulacion esta «" + actual + "»: ya no se puede contratar.")
+	}
 
 	var ofertas []filaOferta
 	oo := &OpcionesUpstream{Query: map[string][]string{}}
@@ -540,6 +549,10 @@ func (s *Contrataciones) Finalizar(ctx context.Context, idUsuario, idContratacio
 	if err != nil {
 		return nil, err
 	}
+	// El estado se lee dentro del bloqueo: dos «finalizar» a la vez suman uno.
+	l := s.cerrojos.De("contratacion:" + strconv.Itoa(id))
+	l.Lock()
+	defer l.Unlock()
 
 	var filas []filaContratacion
 	o := &OpcionesUpstream{Query: map[string][]string{}}
@@ -554,6 +567,9 @@ func (s *Contrataciones) Finalizar(ctx context.Context, idUsuario, idContratacio
 	f := filas[0]
 	if f.IdEmpleador != usuario {
 		return nil, models.Prohibido("Solo el empleador puede dar por finalizado el servicio.")
+	}
+	if err := s.exigirTransicion(ctx, f.IdEstado, "completada"); err != nil {
+		return nil, err
 	}
 
 	idEstado, err := s.catalogo.IDEstado(ctx, "contratacion", "completada")
@@ -582,6 +598,9 @@ func (s *Contrataciones) Finalizar(ctx context.Context, idUsuario, idContratacio
 
 // sumarTrabajoCompletado incrementa el contador de servicios del empleado.
 func (s *Contrataciones) sumarTrabajoCompletado(ctx context.Context, idEmpleado int) error {
+	l := s.cerrojos.De("trabajos:" + strconv.Itoa(idEmpleado))
+	l.Lock()
+	defer l.Unlock()
 	var perfiles []filaPerfil
 	o := &OpcionesUpstream{Query: map[string][]string{}}
 	o.Query.Set("query", QueryBeego(map[string]string{"IdUsuarios": strconv.Itoa(idEmpleado)}))
@@ -597,6 +616,88 @@ func (s *Contrataciones) sumarTrabajoCompletado(ctx context.Context, idEmpleado 
 		return nil
 	})
 	return err
+}
+
+// exigirTransicion responde 409 si la contratacion no puede pasar a hacia.
+func (s *Contrataciones) exigirTransicion(ctx context.Context, idEstado int, hacia string) error {
+	actual, err := s.catalogo.EstadoDesdeID(ctx, idEstado)
+	if err != nil {
+		return err
+	}
+	if !puedePasar("contratacion", actual, hacia) {
+		return models.Conflicto("Esta contratacion ya esta «" + actual + "»: no se puede pasar a «" + hacia + "».")
+	}
+	return nil
+}
+
+// Cancelar anula una contratacion activa. Puede hacerlo cualquiera de las dos
+// partes, con un motivo que queda en la nota de la contratacion (no hay
+// columna propia) y se avisa a la otra parte. Hoy las contrataciones no
+// mueven dinero, asi que no hay nada que devolver.
+func (s *Contrataciones) Cancelar(ctx context.Context, idUsuario, idContratacion, motivo string) (*models.Contratacion, error) {
+	usuario, err := IDNumerico(idUsuario)
+	if err != nil {
+		return nil, err
+	}
+	id, err := IDNumerico(idContratacion)
+	if err != nil {
+		return nil, err
+	}
+	motivo = strings.TrimSpace(motivo)
+	if err := ValidarTexto("motivo", "El motivo", motivo, 5, 300); err != nil {
+		return nil, err
+	}
+	l := s.cerrojos.De("contratacion:" + strconv.Itoa(id))
+	l.Lock()
+	defer l.Unlock()
+
+	var filas []filaContratacion
+	o := &OpcionesUpstream{Query: map[string][]string{}}
+	o.Query.Set("query", QueryBeego(map[string]string{"Id": strconv.Itoa(id)}))
+	o.Query.Set("limit", "1")
+	if err := s.empleo.Get(ctx, "contrataciones", o, &filas); err != nil {
+		return nil, err
+	}
+	if len(filas) == 0 || !filas[0].Activo {
+		return nil, models.NoEncontrado("esa contratacion")
+	}
+	f := filas[0]
+	quien, otro := "", 0
+	switch usuario {
+	case f.IdEmpleador:
+		quien, otro = "el empleador", f.IdEmpleado
+	case f.IdEmpleado:
+		quien, otro = "el empleado", f.IdEmpleador
+	default:
+		return nil, models.Prohibido("Solo las partes pueden cancelar la contratacion.")
+	}
+	if err := s.exigirTransicion(ctx, f.IdEstado, "cancelada"); err != nil {
+		return nil, err
+	}
+	idEstado, err := s.catalogo.IDEstado(ctx, "contratacion", "cancelada")
+	if err != nil {
+		return nil, err
+	}
+	nota := strings.TrimSpace(f.NotaAdicional + "\n[Cancelada por " + quien + " el " +
+		time.Now().Format("2006-01-02 15:04") + ": " + motivo + "]")
+	if err := s.empleo.Fijar(ctx, "contrataciones/"+strconv.Itoa(id), map[string]any{
+		"IdEstado":      idEstado,
+		"FinalizadoEn":  time.Now().UTC().Format(time.RFC3339),
+		"NotaAdicional": nota,
+	}); err != nil {
+		return nil, err
+	}
+	if s.avisos != nil {
+		if err := s.avisos.Crear(ctx, otro, "sistema", "Contratacion cancelada",
+			"Se cancelo la contratacion: "+motivo, "/app/contrataciones"); err != nil {
+			slog.Warn("no se pudo avisar la cancelacion", "contratacion", id, "error", err)
+		}
+	}
+	f.IdEstado = idEstado
+	f.NotaAdicional = nota
+	c := s.aDominio(ctx, f)
+	c.SoyEmpleador = usuario == f.IdEmpleador
+	return &c, nil
 }
 
 type erroresContratacion string
