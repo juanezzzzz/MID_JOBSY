@@ -35,8 +35,24 @@ type PeticionLogin struct {
 }
 
 type RespuestaLogin struct {
-	Token   string  `json:"token"`
+	Token   string  `json:"token,omitempty"`
 	Usuario Usuario `json:"user"`
+	// Desafio llega en lugar del token cuando la cuenta tiene la verificacion
+	// en dos pasos: el front pide el codigo y llama a /login/codigo (Front#110).
+	Desafio string `json:"desafio,omitempty"`
+}
+
+// EstadoDobleFactor es GET /api/usuarios/doble-factor.
+type EstadoDobleFactor struct {
+	Activo           bool `json:"activo"`
+	CodigosRestantes int  `json:"codigosRestantes"`
+}
+
+// ActivacionDobleFactor trae la sesion renovada y los codigos de
+// recuperacion, que solo se muestran esta vez.
+type ActivacionDobleFactor struct {
+	RespuestaLogin
+	Codigos []string `json:"codigosRecuperacion"`
 }
 
 // RegistroGoogle es la respuesta del login con Google cuando el correo no

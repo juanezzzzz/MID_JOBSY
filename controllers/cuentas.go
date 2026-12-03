@@ -571,3 +571,103 @@ func (c *PerfilController) QuitarGuardado() {
 	}
 	c.SinContenido()
 }
+
+// LoginCodigo completa el login en dos fases (Front#110).
+// POST /api/usuarios/login/codigo con {"desafio","codigo"}; el codigo puede
+// ser el del correo o uno de recuperacion.
+func (c *CuentasController) LoginCodigo() {
+	var p struct {
+		Desafio string `json:"desafio"`
+		Codigo  string `json:"codigo"`
+	}
+	if err := c.LeerJSON(&p); err != nil {
+		c.Fallo(err)
+		return
+	}
+	res, err := svc.Cuentas.LoginCodigo(c.Contexto(), p.Desafio, p.Codigo)
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	c.Ctx.Input.SetData(datoAuditUsuario, res.Usuario.ID)
+	c.Responder(http.StatusOK, res)
+}
+
+// DobleFactor dice si la verificacion en dos pasos esta activa.
+// GET /api/usuarios/doble-factor.
+func (c *PerfilController) DobleFactor() {
+	id, err := c.UsuarioActual()
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	res, err := svc.Cuentas.EstadoDobleFactor(c.Contexto(), id)
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	c.Responder(http.StatusOK, res)
+}
+
+// ActivarDobleFactor envia el codigo de confirmacion y responde {"desafio"}.
+// POST /api/usuarios/doble-factor/activar.
+func (c *PerfilController) ActivarDobleFactor() {
+	id, err := c.UsuarioActual()
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	desafio, err := svc.Cuentas.SolicitarActivacion(c.Contexto(), id)
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	c.Responder(http.StatusOK, map[string]string{"desafio": desafio})
+}
+
+// ConfirmarDobleFactor activa con el codigo y devuelve los codigos de
+// recuperacion y un token nuevo. POST /api/usuarios/doble-factor/confirmar.
+func (c *PerfilController) ConfirmarDobleFactor() {
+	id, err := c.UsuarioActual()
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	var p struct {
+		Desafio string `json:"desafio"`
+		Codigo  string `json:"codigo"`
+	}
+	if err := c.LeerJSON(&p); err != nil {
+		c.Fallo(err)
+		return
+	}
+	res, err := svc.Cuentas.ConfirmarActivacion(c.Contexto(), id, p.Desafio, p.Codigo)
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	c.Responder(http.StatusOK, res)
+}
+
+// DesactivarDobleFactor exige la contrasena y devuelve un token nuevo.
+// POST /api/usuarios/doble-factor/desactivar con {"password"}.
+func (c *PerfilController) DesactivarDobleFactor() {
+	id, err := c.UsuarioActual()
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	var p struct {
+		Password string `json:"password"`
+	}
+	if err := c.LeerJSON(&p); err != nil {
+		c.Fallo(err)
+		return
+	}
+	res, err := svc.Cuentas.DesactivarDobleFactor(c.Contexto(), id, p.Password)
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	c.Responder(http.StatusOK, res)
+}

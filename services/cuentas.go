@@ -34,6 +34,7 @@ type Cuentas struct {
 
 	ses      sesiones
 	intentos intentosLogin
+	dos      desafios
 }
 
 // ConCorreo activa el envio del enlace de recuperacion de contrasena.
@@ -92,6 +93,9 @@ type filaCredencial struct {
 	Activo           bool       `json:"Activo"`
 	TokenExpiraEn    *time.Time `json:"TokenExpiraEn"`
 	VersionSesion    int        `json:"VersionSesion"`
+	// Doble factor por correo (Front#110).
+	DobleFactor         bool   `json:"DobleFactor"`
+	CodigosRecuperacion string `json:"CodigosRecuperacion"`
 }
 
 // rolDesdeBase traduce el nombre del rol de la base al del frontend.
@@ -243,11 +247,12 @@ func (c *Cuentas) Login(ctx context.Context, p models.PeticionLogin) (*models.Re
 
 	u := c.aDominio(*usuario)
 	u.Verificado = c.perfil.Verificado(ctx, usuario.Id)
-	token, _, err := c.auth.Emitir(u, cred.VersionSesion)
-	if err != nil {
-		return nil, err
+	if cred.IdUsuarios == nil {
+		cred.IdUsuarios = &struct {
+			Id int `json:"Id"`
+		}{usuario.Id}
 	}
-	return &models.RespuestaLogin{Token: token, Usuario: u}, nil
+	return c.sesionODesafio(ctx, u, cred)
 }
 
 // Registrar da de alta un usuario y su credencial.

@@ -141,7 +141,7 @@ Inventario contrastado con `routers/router.go` en `develop` (93 rutas, 2026-12-0
 
 | Dominio | Qué hace | Rutas |
 |---|---|---|
-| Cuentas | Registro, login (contraseña y Google; alta nueva con Google), cierre y revocación de sesiones, intentos fallidos, recuperación de contraseña por correo, cambio de contraseña, baja con sus consecuencias | `/api/usuarios/{login,registro,recuperar,restablecer,password,logout,baja}` |
+| Cuentas | Registro, login (contraseña y Google; alta nueva con Google), cierre y revocación de sesiones, intentos fallidos, verificación en dos pasos por correo con códigos de recuperación (`docs/verificacion-dos-pasos.md`), recuperación de contraseña por correo, cambio de contraseña, baja con sus consecuencias | `/api/usuarios/{login,login/codigo,doble-factor,registro,recuperar,restablecer,password,logout,baja}` |
 | Perfil | Perfil y foto, hoja de vida (guardado atómico, solo empleados), disponibilidad semanal, documentos de verificación, configuración y privacidad, perfiles guardados, notificaciones | `/api/usuarios/{perfil,hoja-de-vida,disponibilidad,documentos,configuracion,guardados,notificaciones}` |
 | Empleados | Buscador con filtros en el servidor, destacados, detalle, reseñas y disponibilidad públicas | `/api/usuarios/empleados*` |
 | Empleo | Ofertas (alta, estados, fotos), postulaciones y su ciclo, contrataciones (por postulación y directas) con transiciones validadas, reseñas tras el servicio | `/api/empleo/*`, `/api/usuarios/resenas` |
@@ -161,8 +161,7 @@ Inventario contrastado con `routers/router.go` en `develop` (93 rutas, 2026-12-0
 
 ### Integraciones pendientes
 
-- Verificación en dos pasos real: SantiagoRicaurte06/Jobsy_Front#110.
-- Correo real: sin `MID_SMTP_HOST` los enlaces de recuperación salen en el log (solo en dev).
+- Correo real: sin `MID_SMTP_HOST` los enlaces de recuperación y los códigos de verificación salen en el log (solo en dev).
 
 ### Cómo validar
 

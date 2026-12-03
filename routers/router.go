@@ -23,7 +23,7 @@ func init() {
 	beego.InsertFilterChain("*", controllers.Auditar)
 	beego.InsertFilterChain("*", controllers.LimitarPeticiones(240, 120))
 	// Mas estricto donde se adivinan contrasenas o se envian correos.
-	for _, r := range []string{"/api/usuarios/login", "/api/usuarios/login/google", "/api/usuarios/recuperar", "/api/usuarios/restablecer"} {
+	for _, r := range []string{"/api/usuarios/login", "/api/usuarios/login/google", "/api/usuarios/login/codigo", "/api/usuarios/doble-factor/*", "/api/usuarios/recuperar", "/api/usuarios/restablecer"} {
 		beego.InsertFilterChain(r, controllers.LimitarPeticiones(30, 10))
 	}
 
@@ -35,6 +35,7 @@ func init() {
 
 	beego.Router("/api/usuarios/login", &controllers.CuentasController{}, "post:Login")
 	beego.Router("/api/usuarios/login/google", &controllers.CuentasController{}, "get:ConfigGoogle;post:LoginGoogle")
+	beego.Router("/api/usuarios/login/codigo", &controllers.CuentasController{}, "post:LoginCodigo")
 	beego.Router("/api/usuarios/registro", &controllers.CuentasController{}, "post:Registro")
 	beego.Router("/api/usuarios/recuperar", &controllers.CuentasController{}, "post:Recuperar")
 	beego.Router("/api/usuarios/restablecer", &controllers.CuentasController{}, "post:Restablecer")
@@ -72,6 +73,10 @@ func init() {
 	beego.Router("/api/usuarios/perfil", &controllers.PerfilController{}, "get:Perfil;put:ActualizarPerfil")
 	beego.Router("/api/usuarios/perfil/foto", &controllers.PerfilController{}, "post:SubirFoto")
 	beego.Router("/api/usuarios/password", &controllers.PerfilController{}, "put:CambiarPassword")
+	beego.Router("/api/usuarios/doble-factor", &controllers.PerfilController{}, "get:DobleFactor")
+	beego.Router("/api/usuarios/doble-factor/activar", &controllers.PerfilController{}, "post:ActivarDobleFactor")
+	beego.Router("/api/usuarios/doble-factor/confirmar", &controllers.PerfilController{}, "post:ConfirmarDobleFactor")
+	beego.Router("/api/usuarios/doble-factor/desactivar", &controllers.PerfilController{}, "post:DesactivarDobleFactor")
 	beego.Router("/api/usuarios/baja", &controllers.PerfilController{}, "post:DarDeBaja")
 	beego.Router("/api/usuarios/baja/resumen", &controllers.PerfilController{}, "get:ResumenBaja")
 	beego.Router("/api/usuarios/logout", &controllers.PerfilController{}, "post:CerrarSesion")

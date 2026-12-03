@@ -83,11 +83,14 @@ func (c *Cuentas) LoginGoogle(ctx context.Context, clientID, credencial string) 
 		return nil, nil, models.NoAutorizado("Tu cuenta no puede iniciar sesion. Contacta a soporte.")
 	}
 	u := c.aDominio(*usuario)
-	token, _, err := c.auth.Emitir(u, cred.VersionSesion)
-	if err != nil {
-		return nil, nil, err
+	if cred.IdUsuarios == nil {
+		cred.IdUsuarios = &struct {
+			Id int `json:"Id"`
+		}{usuario.Id}
 	}
-	return &models.RespuestaLogin{Token: token, Usuario: u}, nil, nil
+	// Con doble factor activo Google no basta: tambien pide el codigo.
+	res, err := c.sesionODesafio(ctx, u, cred)
+	return res, nil, err
 }
 
 // RegistrarConGoogle crea la cuenta con la identidad que firmo LoginGoogle y
