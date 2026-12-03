@@ -161,7 +161,6 @@ Inventario contrastado con `routers/router.go` en `develop` (93 rutas, 2026-12-0
 
 ### Integraciones pendientes
 
-- Preferencias de notificación respetadas en todos los eventos: juanezzzzz/MID_JOBSY#61.
 - Estados de reportes con responsable e historial: juanezzzzz/MID_JOBSY#64.
 - Verificación en dos pasos real: SantiagoRicaurte06/Jobsy_Front#110.
 - Correo real: sin `MID_SMTP_HOST` los enlaces de recuperación salen en el log (solo en dev).

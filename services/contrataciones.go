@@ -165,7 +165,7 @@ func (s *Contrataciones) cubrirOferta(ctx context.Context, of filaOferta, acepta
 			continue
 		}
 		if s.avisos != nil {
-			if err := s.avisos.Crear(ctx, p.IdEmpleado, "postulacion", "La oferta ya fue cubierta",
+			if err := s.avisos.Crear(ctx, p.IdEmpleado, EvOfertaCubierta, "La oferta ya fue cubierta",
 				"La oferta «"+of.Titulo+"» ya fue cubierta. Gracias por postularte.", "/app/mis-postulaciones"); err != nil {
 				slog.Warn("no se pudo avisar a la candidata", "postulacion", p.Id, "error", err)
 			}
@@ -179,7 +179,7 @@ func (s *Contrataciones) avisarContratado(ctx context.Context, idEmpleado int, t
 	if s.avisos == nil {
 		return
 	}
-	if err := s.avisos.Crear(ctx, idEmpleado, "postulacion", "Te contrataron",
+	if err := s.avisos.Crear(ctx, idEmpleado, EvContratacion, "Te contrataron",
 		"Te contrataron para «"+titulo+"». Revisa los detalles en tus contrataciones.", "/app/contrataciones"); err != nil {
 		slog.Warn("no se pudo avisar al empleado", "empleado", idEmpleado, "error", err)
 	}
@@ -604,6 +604,12 @@ func (s *Contrataciones) Finalizar(ctx context.Context, idUsuario, idContratacio
 	// mantenia, asi que el perfil mostraba siempre cero servicios por muchos
 	// trabajos que hubiera hecho.
 	_ = s.sumarTrabajoCompletado(ctx, f.IdEmpleado)
+	if s.avisos != nil {
+		if err := s.avisos.Crear(ctx, f.IdEmpleado, EvContratacionFinalizada, "Servicio finalizado",
+			"El empleador dio por finalizado el servicio. Ya puedes dejarle una resena.", "/app/contrataciones"); err != nil {
+			slog.Warn("no se pudo avisar la finalizacion", "contratacion", id, "error", err)
+		}
+	}
 
 	f.IdEstado = idEstado
 	c := s.aDominio(ctx, f)
@@ -703,7 +709,7 @@ func (s *Contrataciones) Cancelar(ctx context.Context, idUsuario, idContratacion
 		return nil, err
 	}
 	if s.avisos != nil {
-		if err := s.avisos.Crear(ctx, otro, "sistema", "Contratacion cancelada",
+		if err := s.avisos.Crear(ctx, otro, EvContratacionCancelada, "Contratacion cancelada",
 			"Se cancelo la contratacion: "+motivo, "/app/contrataciones"); err != nil {
 			slog.Warn("no se pudo avisar la cancelacion", "contratacion", id, "error", err)
 		}

@@ -81,6 +81,7 @@ func init() {
 	beego.Router("/api/usuarios/documentos", &controllers.PerfilController{}, "get:MisDocumentos;post:SubirDocumento")
 	beego.Router("/api/usuarios/resenas", &controllers.PerfilController{}, "post:PublicarResena")
 	beego.Router("/api/usuarios/notificaciones", &controllers.PerfilController{}, "get:MisNotificaciones")
+	beego.Router("/api/usuarios/notificaciones/leidas", &controllers.PerfilController{}, "post:MarcarTodasLeidas")
 	beego.Router("/api/usuarios/notificaciones/:id/leida", &controllers.PerfilController{}, "post:MarcarNotificacionLeida")
 	beego.Router("/api/usuarios/configuracion", &controllers.PerfilController{}, "get:MiConfiguracion;put:ActualizarConfiguracion")
 	beego.Router("/api/usuarios/guardados", &controllers.PerfilController{}, "get:MisGuardados;post:GuardarPerfil")

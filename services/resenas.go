@@ -2,6 +2,8 @@ package services
 
 import (
 	"context"
+	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 
@@ -19,6 +21,7 @@ import (
 type Resenas struct {
 	empleo   *ClienteUpstream
 	catalogo *Catalogo
+	avisos   *Notificaciones
 
 	// cerrojos serializa las resenas de un mismo autor sobre una misma
 	// contratacion: dos envios a la vez pasaban los dos la comprobacion.
@@ -29,6 +32,12 @@ type Resenas struct {
 // catalogo.
 func NuevoResenas(empleo *ClienteUpstream, cat *Catalogo) *Resenas {
 	return &Resenas{empleo: empleo, catalogo: cat}
+}
+
+// ConAvisos avisa al valorado de cada resena nueva (MID#61).
+func (s *Resenas) ConAvisos(n *Notificaciones) *Resenas {
+	s.avisos = n
+	return s
 }
 
 type filaResena struct {
@@ -162,6 +171,12 @@ func (s *Resenas) Publicar(ctx context.Context, idAutor string, p PeticionResena
 	// El promedio del perfil se recalcula: las columnas existen y nadie las
 	// mantenia, asi que mostraban siempre cero.
 	_ = s.recalcularPromedio(ctx, sobre)
+	if s.avisos != nil {
+		if err := s.avisos.Crear(ctx, sobre, EvResenaRecibida, "Recibiste una resena",
+			fmt.Sprintf("Te calificaron con %g de 5 estrellas.", p.Calificacion), "/app/perfil"); err != nil {
+			slog.Warn("no se pudo avisar la resena", "resena", creada.Id, "error", err)
+		}
+	}
 
 	return &models.Resena{
 		ID:        strconv.Itoa(creada.Id),

@@ -125,13 +125,13 @@ func (c *Cuentas) aDominio(f filaUsuarioCompleto) models.Usuario {
 		rol = rolDesdeBase(f.IdRolesUsuarios.Nombre)
 	}
 	return models.Usuario{
-		ID:            strconv.Itoa(f.Id),
-		Nombre:        f.Nombre,
-		Apellido:      f.Apellido,
-		Email:         f.Correo,
-		Telefono:      f.Telefono,
-		Rol:           rol,
-		FotoURL:       f.FotoUrl,
+		ID:       strconv.Itoa(f.Id),
+		Nombre:   f.Nombre,
+		Apellido: f.Apellido,
+		Email:    f.Correo,
+		Telefono: f.Telefono,
+		Rol:      rol,
+		FotoURL:  f.FotoUrl,
 		// Se completa con verificado(): sale de los documentos aprobados.
 		Ciudad:        f.Ciudad,
 		FechaRegistro: f.CreadoEn,
@@ -541,6 +541,15 @@ func (c *Cuentas) RestablecerPassword(ctx context.Context, token, nueva string) 
 		"TokenReset":       "",
 		"IntentosFallidos": 0,
 	}))
+}
+
+// CorreoDe devuelve el correo de una cuenta activa (para los avisos por correo).
+func (c *Cuentas) CorreoDe(ctx context.Context, idUsuario int) (string, error) {
+	f, err := c.porID(ctx, idUsuario)
+	if err != nil || f == nil || !f.Activo {
+		return "", err
+	}
+	return f.Correo, nil
 }
 
 // hashTokenReset es lo que se guarda y se busca en credenciales.token_reset.

@@ -67,7 +67,7 @@ func (s *Tienda) avisarComprador(ctx context.Context, idUsuario, id int, titulo,
 	if s.avisos == nil {
 		return
 	}
-	if err := s.avisos.Crear(ctx, idUsuario, "sistema", titulo, cuerpo, "/app/pedidos"); err != nil {
+	if err := s.avisos.Crear(ctx, idUsuario, EvPedido, titulo, cuerpo, "/app/pedidos"); err != nil {
 		slog.Warn("no se pudo avisar al comprador", "pedido", id, "error", err)
 	}
 }

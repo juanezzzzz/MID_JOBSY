@@ -371,7 +371,7 @@ func (c *AdminDocumentosController) Revisar() {
 		titulo, cuerpo = "Documento rechazado", "Revisamos tu documento ("+d.Tipo+") y no lo pudimos aprobar: "+d.Notas+" Puedes subir uno nuevo desde tu perfil."
 	}
 	if titular, err := strconv.Atoi(d.UsuarioID); err == nil {
-		if err := svc.Notificaciones.Crear(c.Contexto(), titular, "sistema", titulo, cuerpo, "/app/perfil"); err != nil {
+		if err := svc.Notificaciones.Crear(c.Contexto(), titular, services.EvDocumento, titulo, cuerpo, "/app/perfil"); err != nil {
 			slog.Warn("no se pudo avisar la revision del documento", "documento", d.ID, "error", err)
 		}
 	}

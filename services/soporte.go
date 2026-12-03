@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"log/slog"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,6 +17,23 @@ type Soporte struct {
 	soporte  *ClienteUpstream
 	catalogo *Catalogo
 	core     *ClienteUpstream
+	avisos   *Notificaciones
+}
+
+// ConAvisos avisa a quien reporto de las respuestas y cambios de estado (MID#61).
+func (s *Soporte) ConAvisos(n *Notificaciones) *Soporte {
+	s.avisos = n
+	return s
+}
+
+// avisarReportante deja el aviso; si falla solo se registra.
+func (s *Soporte) avisarReportante(ctx context.Context, rep *filaReporte, titulo, cuerpo string) {
+	if s.avisos == nil || rep == nil {
+		return
+	}
+	if err := s.avisos.Crear(ctx, rep.IdUsuarios, EvReporte, titulo, cuerpo, "/app/reportes/"+strconv.Itoa(rep.Id)); err != nil {
+		slog.Warn("no se pudo avisar al reportante", "reporte", rep.Id, "error", err)
+	}
 }
 
 // ConUsuarios permite poner en el panel admin el nombre de quien reporta en
@@ -597,6 +615,7 @@ func (s *Soporte) ResponderComoSoporte(ctx context.Context, idAgente, idReporte,
 	if err := s.fijarEstadoBase(ctx, rep, "respondido"); err != nil {
 		return nil, err
 	}
+	s.avisarReportante(ctx, rep, "Soporte respondio tu reporte", "Tienes una respuesta nueva en tu reporte #"+strconv.Itoa(rep.Id)+".")
 	return &models.MensajeReporte{
 		ID:    strconv.Itoa(creado.Id),
 		Autor: "soporte",

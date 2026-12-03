@@ -19,6 +19,13 @@ import (
 type Suscripciones struct {
 	susc     *ClienteUpstream
 	catalogo *Catalogo
+	avisos   *Notificaciones
+}
+
+// ConAvisos avisa al activar un plan (MID#61).
+func (s *Suscripciones) ConAvisos(n *Notificaciones) *Suscripciones {
+	s.avisos = n
+	return s
 }
 
 // NuevoSuscripciones crea el servicio de suscripciones sobre su upstream y el
@@ -248,6 +255,12 @@ func (s *Suscripciones) Suscribir(ctx context.Context, idUsuario, idPlan string)
 		}
 	}
 
+	if s.avisos != nil {
+		if err := s.avisos.Crear(ctx, usuario, EvSuscripcion, "Plan activado",
+			"Tu plan "+planes[0].Nombre+" esta activo (cobro de demostracion).", "/app/planes"); err != nil {
+			slog.Warn("no se pudo avisar la suscripcion", "usuario", usuario, "error", err)
+		}
+	}
 	return &models.Suscripcion{
 		ID:              strconv.Itoa(creada.Id),
 		UsuarioID:       idUsuario,

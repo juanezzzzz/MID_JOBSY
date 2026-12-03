@@ -463,15 +463,15 @@ func (c *PerfilController) PublicarResena() {
 	c.Responder(http.StatusCreated, res)
 }
 
-// MisNotificaciones lista las notificaciones del usuario.
-// GET /api/usuarios/notificaciones.
+// MisNotificaciones lista una pagina de las notificaciones del usuario.
+// GET /api/usuarios/notificaciones?desde=0&limite=50.
 func (c *PerfilController) MisNotificaciones() {
 	id, err := c.UsuarioActual()
 	if err != nil {
 		c.Fallo(err)
 		return
 	}
-	items, err := svc.Notificaciones.Mias(c.Contexto(), id)
+	items, err := svc.Notificaciones.Mias(c.Contexto(), id, c.Entero("desde"), c.Entero("limite"))
 	if err != nil {
 		c.Fallo(err)
 		return
@@ -492,6 +492,22 @@ func (c *PerfilController) MarcarNotificacionLeida() {
 		return
 	}
 	c.SinContenido()
+}
+
+// MarcarTodasLeidas marca como leidos todos los avisos del usuario.
+// POST /api/usuarios/notificaciones/leidas -> {"marcadas": n}.
+func (c *PerfilController) MarcarTodasLeidas() {
+	id, err := c.UsuarioActual()
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	n, err := svc.Notificaciones.MarcarTodasLeidas(c.Contexto(), id)
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	c.Responder(http.StatusOK, map[string]int{"marcadas": n})
 }
 
 // MiConfiguracion devuelve las preferencias del usuario (notificaciones,
