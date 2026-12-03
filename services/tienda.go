@@ -1014,6 +1014,11 @@ func (s *Tienda) AdminActualizarProducto(ctx context.Context, idProducto string,
 	if err := validarProducto(p, false); err != nil {
 		return nil, err
 	}
+	// El stock solo se mueve por ajuste (POST .../stock, por diferencia): un
+	// valor absoluto cargado al abrir el formulario pisaba las ventas de entretanto.
+	if p.Stock != nil {
+		return nil, models.Validacion("El stock se ajusta desde Inventario, no al editar el producto.").ConCampo("stock", "No se edita aqui.")
+	}
 	if _, err := s.actualizarProducto(ctx, id, func(f map[string]any) error {
 		return s.volcar(ctx, f, p)
 	}); err != nil {
