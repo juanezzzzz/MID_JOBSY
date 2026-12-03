@@ -151,7 +151,7 @@ func (s *ResenasProductos) Publicar(ctx context.Context, idUsuario, idProducto s
 
 // estadosQueHabilitanResena: el pedido se cobro y no se reembolso ni cancelo.
 // Mientras el ciclo de envio no cierre pedidos (MID#54), «pagado» habilita.
-var estadosQueHabilitanResena = map[string]bool{"pagado": true, "enviado": true, "entregado": true}
+var estadosQueHabilitanResena = map[string]bool{"pagado": true, "procesando": true, "enviado": true, "entregado": true}
 
 // Elegible comprueba, antes de subir fotos o escribir nada, que el usuario
 // puede resenar el producto: existe, lo compro en un pedido vigente y aun no

@@ -35,7 +35,7 @@ func (a *Admin) cobrados(ctx context.Context, pedidos []filaPedido) []filaPedido
 			continue
 		}
 		switch n {
-		case "pagado", "enviado", "entregado":
+		case "pagado", "procesando", "enviado", "entregado":
 			out = append(out, p)
 		}
 	}

@@ -123,7 +123,7 @@ func configurar() error {
 	svcEmpleados := services.NuevoEmpleados(core, empleo, catSvc).ConPrivacidad(usuarios)
 	svcPostulaciones := services.NuevoPostulaciones(empleo, catSvc).ConAvisos(avisos)
 	svcPagos := services.NuevoPagos(tienda, catSvc, registroPago, monedero)
-	svcTienda := services.NuevoTienda(tienda, catSvc, svcPagos)
+	svcTienda := services.NuevoTienda(tienda, catSvc, svcPagos).ConAvisos(avisos)
 	svcCuentas := services.NuevoCuentas(core, svcAuth).ConPerfil(services.NuevoPerfilRegistro(core, empleo, cat, catSvc)).
 		ConCorreo(services.NuevoCorreo(cfg), cfg.URLFront)
 	controllers.Configurar(&controllers.Servicios{

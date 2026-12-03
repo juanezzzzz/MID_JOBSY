@@ -141,6 +141,24 @@ func (c *AdminTiendaController) AjustarStock() {
 	c.Responder(http.StatusOK, prod)
 }
 
+// CambiarEstadoPedido mueve el pedido :id por el ciclo de envio.
+// PUT /api/tienda/admin/pedidos/:id/estado con {"estado": "procesando|enviado|entregado"}.
+func (c *AdminTiendaController) CambiarEstadoPedido() {
+	var p struct {
+		Estado string `json:"estado"`
+	}
+	if err := c.LeerJSON(&p); err != nil {
+		c.Fallo(err)
+		return
+	}
+	res, err := svc.Tienda.CambiarEstadoPedido(c.Contexto(), c.ParamID(), p.Estado)
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	c.Responder(http.StatusOK, res)
+}
+
 // Reembolsar deshace un pedido ya cobrado: devuelve el dinero y repone stock.
 // POST /api/tienda/admin/pedidos/:id/reembolsar.
 func (c *AdminTiendaController) Reembolsar() {

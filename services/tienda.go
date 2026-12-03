@@ -25,6 +25,69 @@ type Tienda struct {
 	// reembolsos serializa los reembolsos de un mismo pedido: sin el, dos
 	// solicitudes simultaneas leian «pagado» y devolvian el dinero dos veces.
 	reembolsos Cerrojos
+	avisos     *Notificaciones
+}
+
+// ConAvisos activa el aviso al comprador cuando su pedido cambia de estado.
+func (s *Tienda) ConAvisos(n *Notificaciones) *Tienda {
+	s.avisos = n
+	return s
+}
+
+// estadosEnvio son los que el administrador puede fijar a mano.
+var estadosEnvio = map[string]string{
+	"procesando": "se esta preparando",
+	"enviado":    "va en camino",
+	"entregado":  "fue entregado",
+}
+
+// CambiarEstadoPedido mueve un pedido por el ciclo de envio (MID#54). Usa el
+// mismo cerrojo que el reembolso: los dos leen el estado y luego lo cambian.
+// Quien y cuando queda en la bitacora de auditoria del MID.
+func (s *Tienda) CambiarEstadoPedido(ctx context.Context, idPedido, estado string) (*models.Pedido, error) {
+	id, err := IDNumerico(idPedido)
+	if err != nil {
+		return nil, err
+	}
+	estado = strings.TrimSpace(estado)
+	texto, ok := estadosEnvio[estado]
+	if !ok {
+		return nil, models.Validacion("Estado no valido: usa procesando, enviado o entregado.").ConCampo("estado", "No valido.")
+	}
+	l := s.reembolsos.De(strconv.Itoa(id))
+	l.Lock()
+	defer l.Unlock()
+
+	pedido, err := s.pedidoPorID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	actual, err := s.catalogo.EstadoDesdeID(ctx, pedido.IdEstado)
+	if err != nil {
+		return nil, err
+	}
+	if !puedePasar("pedido", actual, estado) {
+		return nil, models.Conflicto("El pedido esta «" + actual + "»: no puede pasar a «" + estado + "».")
+	}
+	idEstado, err := s.catalogo.IDEstado(ctx, "pedido", estado)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.tienda.Fijar(ctx, "facturacion/"+strconv.Itoa(id), map[string]any{"IdEstado": idEstado}); err != nil {
+		return nil, err
+	}
+	if s.avisos != nil {
+		if err := s.avisos.Crear(ctx, pedido.IdUsuarios, "sistema", "Tu pedido "+texto,
+			"Tu pedido "+NumeroPedido(id)+" "+texto+".", "/app/pedidos"); err != nil {
+			slog.Warn("no se pudo avisar el cambio de estado del pedido", "pedido", id, "error", err)
+		}
+	}
+	pedido.IdEstado = idEstado
+	out, err := s.PedidosADominio(ctx, []filaPedido{*pedido})
+	if err != nil || len(out) == 0 {
+		return nil, err
+	}
+	return &out[0], nil
 }
 
 // NuevoTienda crea el servicio de tienda sobre su upstream, el catalogo y el
@@ -1262,7 +1325,7 @@ func (s *Tienda) Reembolsar(ctx context.Context, idPedido, motivo string) (*Resu
 	}
 	// Solo se devuelve lo que se llego a cobrar. Un pedido pendiente (un PSE
 	// sin confirmar) o cancelado no tiene dinero que devolver.
-	if estado != "pagado" && estado != "enviado" && estado != "entregado" {
+	if !puedePasar("pedido", estado, "reembolsado") {
 		return nil, models.Conflicto(
 			"Solo se puede reembolsar un pedido cobrado. Este esta en estado «" + estado + "».")
 	}

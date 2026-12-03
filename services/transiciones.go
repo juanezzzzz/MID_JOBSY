@@ -11,7 +11,20 @@ package services
 //              pendiente -> aceptado | rechazado (sin pasar por revision)
 //              pendiente | revisando -> cancelado (el empleado la retira)
 // aceptado, rechazado y cancelado son finales: no se reabre una rechazada.
+//
+// Pedido (ciclo de envio, lo mueve el administrador; el pago y el reembolso
+// tienen sus propias operaciones):
+//              pagado -> procesando -> enviado -> entregado (se puede saltar procesando)
+//              pendiente -> pagado | cancelado; cobrado -> reembolsado
+// cancelado y reembolsado son finales.
 var transiciones = map[string]map[string][]string{
+	"pedido": {
+		"pendiente":  {"pagado", "cancelado"},
+		"pagado":     {"procesando", "enviado", "reembolsado"},
+		"procesando": {"enviado", "reembolsado"},
+		"enviado":    {"entregado", "reembolsado"},
+		"entregado":  {"reembolsado"},
+	},
 	"contratacion": {
 		"activa": {"completada", "cancelada"},
 	},

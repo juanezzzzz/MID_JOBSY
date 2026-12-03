@@ -28,3 +28,19 @@ func TestMatrizDeTransiciones(t *testing.T) {
 		}
 	}
 }
+
+func TestTransicionesDePedido(t *testing.T) {
+	for _, c := range []struct {
+		desde, hacia string
+		ok           bool
+	}{
+		{"pagado", "procesando", true}, {"pagado", "enviado", true}, {"procesando", "enviado", true},
+		{"enviado", "entregado", true}, {"entregado", "pagado", false}, {"entregado", "enviado", false},
+		{"pagado", "entregado", false}, {"reembolsado", "enviado", false}, {"cancelado", "pagado", false},
+		{"pendiente", "enviado", false}, {"entregado", "reembolsado", true},
+	} {
+		if puedePasar("pedido", c.desde, c.hacia) != c.ok {
+			t.Errorf("pedido %s -> %s deberia ser %v", c.desde, c.hacia, c.ok)
+		}
+	}
+}
