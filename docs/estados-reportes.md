@@ -35,3 +35,9 @@ El titular recibe una notificación con cada respuesta y cada cambio de estado, 
 **No implementado (a evaluar):** cierre automático de `respondido` sin actividad tras N días.
 
 Pruebas: `services/soporte_estados_test.go`.
+
+## Front (SantiagoRicaurte06/Jobsy_Front, panel Admin › Reportes)
+- Retirar abre un diálogo de motivo (mínimo 5 caracteres) y llama a `DELETE ...?motivo=`.
+- Un cambio de estado que responde 400 con campo `motivo` abre el mismo diálogo y reintenta con el motivo.
+- El detalle muestra el historial (`GET .../historial`) y el filtro «Mis reportes» usa `asignadoId`.
+- Pruebas: `pages/admin/reportes/reportes-estados.spec.ts`.
