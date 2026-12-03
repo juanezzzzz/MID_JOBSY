@@ -21,6 +21,10 @@ type Tienda struct {
 	tienda   *ClienteUpstream
 	catalogo *Catalogo
 	pagos    *Pagos
+
+	// reembolsos serializa los reembolsos de un mismo pedido: sin el, dos
+	// solicitudes simultaneas leian «pagado» y devolvian el dinero dos veces.
+	reembolsos Cerrojos
 }
 
 // NuevoTienda crea el servicio de tienda sobre su upstream, el catalogo y el
@@ -1234,6 +1238,10 @@ func (s *Tienda) Reembolsar(ctx context.Context, idPedido, motivo string) (*Resu
 	if err != nil {
 		return nil, err
 	}
+	// El estado se lee dentro del bloqueo: el segundo intento ya ve «reembolsado».
+	l := s.reembolsos.De(strconv.Itoa(id))
+	l.Lock()
+	defer l.Unlock()
 
 	pedido, err := s.pedidoPorID(ctx, id)
 	if err != nil {

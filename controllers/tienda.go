@@ -3,6 +3,8 @@ package controllers
 import (
 	"net/http"
 	"strconv"
+	"strings"
+	"time"
 
 	"api_MID/models"
 	"api_MID/services"
@@ -73,6 +75,22 @@ type TiendaController struct {
 	SesionController
 }
 
+// idempotencia evita cobrar dos veces un pedido o una recarga reenviados.
+var idempotencia = services.NuevaIdempotencia(24 * time.Hour)
+
+// claveIdempotencia arma la clave por usuario y operacion a partir del header
+// Idempotency-Key. Sin header devuelve "" (la operacion corre siempre).
+func (c *TiendaController) claveIdempotencia(usuario, operacion string) (string, error) {
+	k := strings.TrimSpace(c.Ctx.Input.Header("Idempotency-Key"))
+	if k == "" {
+		return "", nil
+	}
+	if len(k) > 100 {
+		return "", models.Validacion("La clave de idempotencia es demasiado larga.")
+	}
+	return usuario + "|" + operacion + "|" + k, nil
+}
+
 // CrearPedido hace el checkout: crea el pedido y lo cobra con el metodo
 // indicado. Responde 201 con el pedido. POST /api/tienda/pedidos.
 func (c *TiendaController) CrearPedido() {
@@ -86,7 +104,14 @@ func (c *TiendaController) CrearPedido() {
 		c.Fallo(err)
 		return
 	}
-	pedido, err := svc.Tienda.Checkout(c.Contexto(), id, p)
+	clave, err := c.claveIdempotencia(id, "pedidos")
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	pedido, err := idempotencia.Ejecutar(clave, func() (any, error) {
+		return svc.Tienda.Checkout(c.Contexto(), id, p)
+	})
 	if err != nil {
 		c.Fallo(err)
 		return
@@ -390,7 +415,14 @@ func (c *TiendaController) RecargarSaldo() {
 		return
 	}
 	uid, _ := strconv.Atoi(id)
-	res, err := svc.Pagos.Recargar(c.Contexto(), uid, u.Email, p.Monto, p.DatosPago)
+	clave, err := c.claveIdempotencia(id, "recargar")
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	res, err := idempotencia.Ejecutar(clave, func() (any, error) {
+		return svc.Pagos.Recargar(c.Contexto(), uid, u.Email, p.Monto, p.DatosPago)
+	})
 	if err != nil {
 		c.Fallo(err)
 		return
