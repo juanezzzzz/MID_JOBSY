@@ -744,6 +744,11 @@ const (
 // distingue segun la DDL ("true=empleador | false=empleado").
 
 // PeticionContratarDirecto es el cuerpo de POST /empleo/contrataciones/directa.
+// RolesQueContratan pueden contratar directamente desde el buscador (MID#60).
+// Publicar ofertas y contratar desde una postulacion sigue siendo del
+// empleador: ver docs/roles-y-acciones.md.
+var RolesQueContratan = []models.Rol{models.RolEmpleador, models.RolEmpleado}
+
 type PeticionContratarDirecto struct {
 	EmpleadoID    string           `json:"empleadoId"`
 	Titulo        string           `json:"titulo,omitempty"`
