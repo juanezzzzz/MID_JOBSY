@@ -83,6 +83,8 @@ func (c *SesionController) recibirArchivos(campo, carpeta string, max int) ([]st
 	for _, h := range cabeceras {
 		u, err := c.guardarArchivo(h, carpeta)
 		if err != nil {
+			// Las que ya se guardaron no las va a usar nadie.
+			services.BorrarSubidos(c.Contexto(), svc.Almacen, urls...)
 			return nil, err
 		}
 		urls = append(urls, u)

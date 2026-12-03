@@ -16,8 +16,11 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -189,6 +192,24 @@ func (d *AlmacenEnDisco) Borrar(ctx context.Context, ruta string) error {
 		return err
 	}
 	return os.Remove(limpia)
+}
+
+// BorrarSubidos elimina archivos de este almacen a partir de su url publica.
+// Ignora urls vacias o ajenas y archivos que ya no existen; otros fallos solo
+// se registran, porque quien llama ya termino (o fallo) su operacion principal.
+func BorrarSubidos(ctx context.Context, a Almacen, urls ...string) {
+	if a == nil {
+		return
+	}
+	for _, u := range urls {
+		i := strings.Index(u, "/archivos/")
+		if i < 0 {
+			continue
+		}
+		if err := a.Borrar(ctx, u[i+len("/archivos/"):]); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			slog.Warn("no se pudo borrar el archivo", "url", u, "error", err)
+		}
+	}
 }
 
 // rutaSegura impide salirse del directorio de archivos con rutas como

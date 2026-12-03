@@ -175,6 +175,11 @@ func (c *PerfilController) SubirFoto() {
 		c.Fallo(err)
 		return
 	}
+	antes, err := svc.Cuentas.Perfil(c.Contexto(), id)
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
 	url, err := c.recibirArchivo("foto", "fotos")
 	if err != nil {
 		c.Fallo(err)
@@ -183,8 +188,13 @@ func (c *PerfilController) SubirFoto() {
 	// La url se guarda en el perfil para que persista entre sesiones. Antes,
 	// en modo simulado, era un blob del navegador que moria al recargar.
 	if _, err := svc.Cuentas.ActualizarPerfil(c.Contexto(), id, map[string]any{"fotoUrl": url}); err != nil {
+		services.BorrarSubidos(c.Contexto(), svc.Almacen, url)
 		c.Fallo(err)
 		return
+	}
+	// Solo queda la foto nueva.
+	if antes.FotoURL != url {
+		services.BorrarSubidos(c.Contexto(), svc.Almacen, antes.FotoURL)
 	}
 	c.Responder(http.StatusCreated, map[string]string{"url": url})
 }
@@ -315,14 +325,23 @@ func (c *PerfilController) SubirCV() {
 		c.Fallo(err)
 		return
 	}
+	antes, err := svc.HojasVida.Mia(c.Contexto(), id)
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
 	url, err := c.recibirArchivo("cv", "cv")
 	if err != nil {
 		c.Fallo(err)
 		return
 	}
 	if _, err := svc.HojasVida.Actualizar(c.Contexto(), id, models.HojaVida{ArchivoURL: url}); err != nil {
+		services.BorrarSubidos(c.Contexto(), svc.Almacen, url)
 		c.Fallo(err)
 		return
+	}
+	if antes.ArchivoURL != url {
+		services.BorrarSubidos(c.Contexto(), svc.Almacen, antes.ArchivoURL)
 	}
 	c.Responder(http.StatusCreated, map[string]string{"url": url})
 }
@@ -395,6 +414,8 @@ func (c *PerfilController) SubirDocumento() {
 	}
 	d, err := svc.PerfilEmpleado.SubirDocumento(c.Contexto(), id, c.Ctx.Request.FormValue("tipo"), url)
 	if err != nil {
+		// No quedo registrado: nadie lo va a revisar.
+		services.BorrarSubidos(c.Contexto(), svc.Almacen, url)
 		c.Fallo(err)
 		return
 	}
