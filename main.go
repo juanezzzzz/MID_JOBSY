@@ -94,6 +94,9 @@ func configurar() error {
 	defer cancelar()
 	if err := catSvc.Precargar(ctxCarga); err != nil {
 		slog.Warn("no se pudieron precargar los catalogos; se reintentara bajo demanda", "error", err)
+	} else if faltan, _ := catSvc.EstadosFaltantes(ctxCarga); len(faltan) > 0 {
+		// Base sin las migraciones de Catalogo_api o sin deploy/initdb completo (Jobsy_API#31).
+		slog.Error("faltan estados en catalogo.estados; esas operaciones responderan 502", "faltan", faltan)
 	}
 	if err := catSvc.CargarTamanos(ctxCarga, empleo); err != nil {
 		slog.Warn("no se pudieron cargar los tamanos de inmueble", "error", err)
