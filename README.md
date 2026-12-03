@@ -141,7 +141,7 @@ Inventario contrastado con `routers/router.go` en `develop` (93 rutas, 2026-12-0
 
 | Dominio | Qué hace | Rutas |
 |---|---|---|
-| Cuentas | Registro, login (contraseña y Google para cuentas existentes), cierre y revocación de sesiones, intentos fallidos, recuperación de contraseña por correo, cambio de contraseña, baja con sus consecuencias | `/api/usuarios/{login,registro,recuperar,restablecer,password,logout,baja}` |
+| Cuentas | Registro, login (contraseña y Google; alta nueva con Google), cierre y revocación de sesiones, intentos fallidos, recuperación de contraseña por correo, cambio de contraseña, baja con sus consecuencias | `/api/usuarios/{login,registro,recuperar,restablecer,password,logout,baja}` |
 | Perfil | Perfil y foto, hoja de vida (guardado atómico) y CV, disponibilidad semanal, documentos de verificación, configuración y privacidad, perfiles guardados, notificaciones | `/api/usuarios/{perfil,hoja-de-vida,disponibilidad,documentos,configuracion,guardados,notificaciones}` |
 | Empleados | Buscador con filtros en el servidor, destacados, detalle, reseñas y disponibilidad públicas | `/api/usuarios/empleados*` |
 | Empleo | Ofertas (alta, estados, fotos), postulaciones y su ciclo, contrataciones (por postulación y directas) con transiciones validadas, reseñas tras el servicio | `/api/empleo/*`, `/api/usuarios/resenas` |
@@ -161,7 +161,6 @@ Inventario contrastado con `routers/router.go` en `develop` (93 rutas, 2026-12-0
 
 ### Integraciones pendientes
 
-- Alta de cuentas nuevas con Google: juanezzzzz/MID_JOBSY#31.
 - Envío y baja del boletín (hoy solo se guardan suscriptores): juanezzzzz/MID_JOBSY#34.
 - Descargas protegidas de documentos y visibilidad del CV: juanezzzzz/MID_JOBSY#36; revisión
   administrativa de documentos: juanezzzzz/MID_JOBSY#37.

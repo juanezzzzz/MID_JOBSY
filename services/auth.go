@@ -162,6 +162,52 @@ func (s *ServicioAuth) Validar(tokenStr string) (*Claims, error) {
 	return claims, nil
 }
 
+// emisorRegistroGoogle firma los tokens de alta con Google. Es otro emisor que
+// el de las sesiones: Validar exige "jobsy-mid", asi que nunca sirven de sesion.
+const emisorRegistroGoogle = "jobsy-mid-registro-google"
+
+// DuracionRegistroGoogle es lo que tiene el usuario para terminar el alta tras
+// elegir su cuenta de Google.
+const DuracionRegistroGoogle = 30 * time.Minute
+
+// ClaimsRegistroGoogle es la identidad que Google ya verifico, a la espera de
+// que el usuario complete rol, documento y ubicacion (MID#31).
+type ClaimsRegistroGoogle struct {
+	Email    string `json:"email"`
+	Nombre   string `json:"nombre"`
+	Apellido string `json:"apellido"`
+	jwt.RegisteredClaims
+}
+
+// EmitirRegistroGoogle firma la identidad verificada por Google para el alta.
+func (s *ServicioAuth) EmitirRegistroGoogle(email, nombre, apellido string) (string, error) {
+	ahora := time.Now()
+	firmado, err := jwt.NewWithClaims(jwt.SigningMethodHS256, ClaimsRegistroGoogle{
+		Email: email, Nombre: nombre, Apellido: apellido,
+		RegisteredClaims: jwt.RegisteredClaims{
+			Issuer:    emisorRegistroGoogle,
+			IssuedAt:  jwt.NewNumericDate(ahora),
+			ExpiresAt: jwt.NewNumericDate(ahora.Add(DuracionRegistroGoogle)),
+		},
+	}).SignedString(s.secreto)
+	if err != nil {
+		return "", models.Interno(fmt.Errorf("firmando registro google: %w", err))
+	}
+	return firmado, nil
+}
+
+// ValidarRegistroGoogle comprueba firma, emisor y vigencia del token de alta.
+func (s *ServicioAuth) ValidarRegistroGoogle(tokenStr string) (*ClaimsRegistroGoogle, error) {
+	claims := &ClaimsRegistroGoogle{}
+	_, err := jwt.ParseWithClaims(tokenStr, claims, func(*jwt.Token) (any, error) { return s.secreto, nil },
+		jwt.WithIssuer(emisorRegistroGoogle), jwt.WithValidMethods([]string{"HS256"}), jwt.WithExpirationRequired())
+	if err != nil || claims.Email == "" {
+		return nil, models.NoAutorizado("Tu sesion de Google vencio. Vuelve a elegir tu cuenta de Google.").
+			ConCampo("credencialGoogle", "Vencida o invalida.")
+	}
+	return claims, nil
+}
+
 // TokenDesdeCabecera extrae el token de "Authorization: Bearer xxx".
 func TokenDesdeCabecera(cabecera string) (string, error) {
 	if cabecera == "" {

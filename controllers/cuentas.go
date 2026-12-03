@@ -42,9 +42,14 @@ func (c *CuentasController) LoginGoogle() {
 		c.Fallo(err)
 		return
 	}
-	res, err := svc.Cuentas.LoginGoogle(c.Contexto(), svc.Cfg.GoogleClientID, p.Credencial)
+	res, registro, err := svc.Cuentas.LoginGoogle(c.Contexto(), svc.Cfg.GoogleClientID, p.Credencial)
 	if err != nil {
 		c.Fallo(err)
+		return
+	}
+	if registro != nil {
+		// Correo sin cuenta: sin sesion; el front sigue con el asistente.
+		c.Responder(http.StatusOK, map[string]any{"registroGoogle": registro})
 		return
 	}
 	c.Ctx.Input.SetData(datoAuditUsuario, res.Usuario.ID)
@@ -71,7 +76,18 @@ func (c *CuentasController) Registro() {
 		c.Fallo(err)
 		return
 	}
-	u, err := svc.Cuentas.Registrar(c.Contexto(), p)
+	// Con Google la respuesta trae ademas la sesion: no hay contrasena con
+	// la que el front pueda entrar despues.
+	var u *models.Usuario
+	var sesion *models.RespuestaLogin
+	if p.CredencialGoogle != "" {
+		sesion, err = svc.Cuentas.RegistrarConGoogle(c.Contexto(), p)
+		if sesion != nil {
+			u, p.Email = &sesion.Usuario, sesion.Usuario.Email
+		}
+	} else {
+		u, err = svc.Cuentas.Registrar(c.Contexto(), p)
+	}
 	if err != nil {
 		c.Fallo(err)
 		return
@@ -86,6 +102,10 @@ func (c *CuentasController) Registro() {
 	e.Detalle = detalle
 	if err := svc.Auditoria.Guardar(c.Contexto(), e); err != nil {
 		slog.Error("no se pudo guardar la aceptacion del registro", "error", err, "evento", e)
+	}
+	if sesion != nil {
+		c.Responder(http.StatusCreated, sesion)
+		return
 	}
 	c.Responder(http.StatusCreated, u)
 }

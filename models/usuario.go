@@ -39,30 +39,42 @@ type RespuestaLogin struct {
 	Usuario Usuario `json:"user"`
 }
 
+// RegistroGoogle es la respuesta del login con Google cuando el correo no
+// tiene cuenta: el front sigue con el asistente y manda Token como
+// PeticionRegistro.CredencialGoogle.
+type RegistroGoogle struct {
+	Token    string `json:"token"`
+	Email    string `json:"email"`
+	Nombre   string `json:"nombre"`
+	Apellido string `json:"apellido"`
+}
+
 type PeticionRegistro struct {
 	Nombre   string `json:"nombre"`
 	Apellido string `json:"apellido"`
 	Email    string `json:"email"`
 	Password string `json:"password"`
 	Rol      Rol    `json:"rol"`
+	// CredencialGoogle reemplaza correo y contrasena en el alta con Google.
+	CredencialGoogle string `json:"credencialGoogle,omitempty"`
 
 	// Opcionales: lo que el asistente de registro del front pide en sus pasos.
 	// Antes se descartaban y el usuario tenia que volver a escribirlos.
-	Nacionalidad    string      `json:"nacionalidad,omitempty"`
-	Genero          string      `json:"genero,omitempty"`
-	FechaNacimiento string      `json:"fechaNacimiento,omitempty"` // YYYY-MM-DD
-	Documento       string      `json:"documento,omitempty"`
-	Ciudad          string      `json:"ciudad,omitempty"`
-	Barrio          string      `json:"barrio,omitempty"`
+	Nacionalidad    string `json:"nacionalidad,omitempty"`
+	Genero          string `json:"genero,omitempty"`
+	FechaNacimiento string `json:"fechaNacimiento,omitempty"` // YYYY-MM-DD
+	Documento       string `json:"documento,omitempty"`
+	Ciudad          string `json:"ciudad,omitempty"`
+	Barrio          string `json:"barrio,omitempty"`
 	// DistanciaKm se retiro (Jobsy_Front#93): se acepta para no romper clientes
 	// viejos con DisallowUnknownFields, y se descarta.
-	DistanciaKm     float64     `json:"distanciaKm,omitempty"`
-	Modalidades     []Modalidad `json:"modalidades,omitempty"`
-	Experiencia     string      `json:"experiencia,omitempty"`
+	DistanciaKm float64     `json:"distanciaKm,omitempty"`
+	Modalidades []Modalidad `json:"modalidades,omitempty"`
+	Experiencia string      `json:"experiencia,omitempty"`
 	// AniosExperiencia es un dato aparte (0-60): antes se deducia del primer
 	// numero de Experiencia, y «Trabaje en 2 casas» daba 2 anos.
-	AniosExperiencia *int `json:"aniosExperiencia,omitempty"`
-	Especialidades  []string    `json:"especialidades,omitempty"`
+	AniosExperiencia *int     `json:"aniosExperiencia,omitempty"`
+	Especialidades   []string `json:"especialidades,omitempty"`
 
 	// Documentos que acepto con las casillas del registro; se guardan en la
 	// bitacora como prueba del consentimiento.
