@@ -53,7 +53,7 @@ func upstreamPrivacidad(t *testing.T) *ClienteUpstream {
 func TestBuscadorRespetaLaPrivacidad(t *testing.T) {
 	u := upstreamPrivacidad(t)
 	s := NuevoEmpleados(u, u, nil).ConPrivacidad(u)
-	pag, err := s.Listar(context.Background(), "", 1, 20)
+	pag, err := s.Listar(context.Background(), FiltroEmpleados{}, 1, 20)
 	if err != nil {
 		t.Fatal(err)
 	}

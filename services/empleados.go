@@ -252,7 +252,8 @@ func (s *Empleados) especialidadesDe(ctx context.Context, idPerfil int) ([]strin
 // Pedimos un elemento de mas para saber con certeza si hay pagina siguiente, y
 // reportamos Total como una cota inferior. Es menos de lo que el front espera,
 // pero es lo unico verdadero que se puede decir.
-func (s *Empleados) Listar(ctx context.Context, busqueda string, pagina, tamano int) (models.Pagina[models.Empleado], error) {
+func (s *Empleados) Listar(ctx context.Context, f FiltroEmpleados, pagina, tamano int) (models.Pagina[models.Empleado], error) {
+	busqueda := f.Busqueda
 	var vacia models.Pagina[models.Empleado]
 
 	if pagina < 1 {
@@ -303,17 +304,48 @@ func (s *Empleados) Listar(ctx context.Context, busqueda string, pagina, tamano 
 		}
 	}
 	todas = visibles
+
+	// Oficio y semana se filtran aqui, antes de paginar (MID#57). Las
+	// especialidades se cargan siempre: tambien las pinta la tarjeta.
+	porUsuario, err := s.perfilesDe(ctx, todas)
+	if err != nil {
+		return vacia, err
+	}
+	esp, err := s.especialidadesPorPerfil(ctx)
+	if err != nil {
+		esp = map[int][]string{} // decorativas, salvo que se filtre por oficio
+		if strings.TrimSpace(f.Oficio) != "" {
+			return vacia, err
+		}
+	}
+	var mins map[int]map[string]int
+	if len(f.Dias) > 0 {
+		if mins, err = s.minutosDisponibles(ctx); err != nil {
+			return vacia, err
+		}
+	}
+	if strings.TrimSpace(f.Oficio) != "" || len(f.Dias) > 0 {
+		filtradas := todas[:0]
+		for _, u := range todas {
+			p, ok := porUsuario[u.Id]
+			if !ok {
+				continue // sin perfil de empleo no tiene oficio ni horario
+			}
+			if !coincideOficio(esp[p.Id], f.Oficio) || (len(f.Dias) > 0 && !cubreSemana(mins[p.Id], f.Dias, f.Horas)) {
+				continue
+			}
+			filtradas = append(filtradas, u)
+		}
+		todas = filtradas
+	}
 	total := len(todas)
 	desde := min((pagina-1)*tamano, total)
 	hasta := min(desde+tamano, total)
 	filas := todas[desde:hasta]
 
-	// Enriquecer cada usuario con su perfil seria N+1 contra el upstream. Se
-	// hace una sola lectura de perfiles y se cruza en memoria.
-	perfilPorUsuario, err := s.perfilesDe(ctx, filas)
-	if err != nil {
-		return vacia, err
-	}
+	// Enriquecer cada usuario con su perfil seria N+1 contra el upstream: se
+	// leyeron todos de una vez arriba y se cruzan en memoria.
+	perfilPorUsuario := porUsuario
 
 	// Sin horario no se puede agendar: no se anuncia como disponible. Si la
 	// lectura falla se muestran como no disponibles en vez de romper el listado.
@@ -339,6 +371,9 @@ func (s *Empleados) Listar(ctx context.Context, busqueda string, pagina, tamano 
 			e.AniosExperiencia = p.AniosExperiencia
 			e.Modalidades = listaModalidades(p.Modalidades)
 			e.TarifaHora = p.TarifaHora
+			if l := esp[p.Id]; l != nil {
+				e.Especialidades = l
+			}
 		}
 		items = append(items, e)
 	}

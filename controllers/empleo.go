@@ -17,7 +17,13 @@ type EmpleadosController struct {
 // Listar devuelve empleados paginados, filtrando por el texto ?busqueda.
 // GET /api/usuarios/empleados.
 func (c *EmpleadosController) Listar() {
-	pag, err := svc.Empleados.Listar(c.Contexto(), c.Ctx.Request.URL.Query().Get("busqueda"), c.Entero("page"), c.Entero("pageSize"))
+	q := c.Ctx.Request.URL.Query()
+	pag, err := svc.Empleados.Listar(c.Contexto(), services.FiltroEmpleados{
+		Busqueda: q.Get("busqueda"),
+		Oficio:   q.Get("oficio"),
+		Dias:     services.DiasValidos(q.Get("dias")),
+		Horas:    c.Entero("horas"),
+	}, c.Entero("page"), c.Entero("pageSize"))
 	if err != nil {
 		c.Fallo(err)
 		return
@@ -32,7 +38,7 @@ func (c *EmpleadosController) Destacados() {
 	if limite < 1 || limite > 50 {
 		limite = 6
 	}
-	pag, err := svc.Empleados.Listar(c.Contexto(), "", 1, limite)
+	pag, err := svc.Empleados.Listar(c.Contexto(), services.FiltroEmpleados{}, 1, limite)
 	if err != nil {
 		c.Fallo(err)
 		return
@@ -60,6 +66,17 @@ func (c *EmpleadosController) Resenas() {
 		return
 	}
 	c.Responder(http.StatusOK, items)
+}
+
+// Especialidades devuelve el catalogo de oficios para los filtros.
+// GET /api/usuarios/especialidades.
+func (c *EmpleadosController) Especialidades() {
+	l, err := svc.Empleados.Especialidades(c.Contexto())
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	c.Responder(http.StatusOK, l)
 }
 
 // Disponibilidad lista las franjas horarias del empleado :id.
@@ -92,6 +109,8 @@ func (c *OfertasController) Listar() {
 		Busqueda:  q.Get("busqueda"),
 		PrecioMin: precioMin,
 		PrecioMax: precioMax,
+		Oficio:    q.Get("oficio"),
+		Dias:      services.DiasValidos(q.Get("dias")),
 		Pagina:    c.Entero("page"),
 		TamanoPag: c.Entero("pageSize"),
 	}

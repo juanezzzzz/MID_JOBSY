@@ -263,6 +263,12 @@ func coincide(o models.Oferta, f models.FiltrosOferta) bool {
 	if len(f.Modalidad) > 0 && !contiene(f.Modalidad, o.Modalidad) {
 		return false
 	}
+	if !coincideOficio(o.Etiquetas, f.Oficio) {
+		return false
+	}
+	if len(f.Dias) > 0 && !algunDia(diasDeHorario(o.Horario), f.Dias) {
+		return false
+	}
 	if b := strings.TrimSpace(strings.ToLower(f.Busqueda)); b != "" {
 		if !strings.Contains(strings.ToLower(o.Titulo), b) &&
 			!strings.Contains(strings.ToLower(o.Direccion), b) &&

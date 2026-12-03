@@ -50,6 +50,10 @@ type Oferta struct {
 }
 
 type FiltrosOferta struct {
+	// Oficio se busca en las etiquetas; Dias (lun, mar...) exige al menos uno
+	// en comun con el horario de la oferta.
+	Oficio    string
+	Dias      []string
 	Tamano    []Tamano
 	Modalidad []Modalidad
 	PrecioMin float64

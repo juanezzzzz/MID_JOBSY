@@ -42,6 +42,7 @@ func init() {
 	// El buscador de empleados y el de ofertas no exigen sesion en el front.
 	// Las rutas literales ganan a las de parametro: /destacados no es un :id.
 	beego.Router("/api/usuarios/empleados", &controllers.EmpleadosController{}, "get:Listar")
+	beego.Router("/api/usuarios/especialidades", &controllers.EmpleadosController{}, "get:Especialidades")
 	beego.Router("/api/usuarios/empleados/destacados", &controllers.EmpleadosController{}, "get:Destacados")
 	beego.Router("/api/usuarios/empleados/:id", &controllers.EmpleadosController{}, "get:Detalle")
 	beego.Router("/api/usuarios/empleados/:id/resenas", &controllers.EmpleadosController{}, "get:Resenas")
