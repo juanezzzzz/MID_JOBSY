@@ -459,6 +459,20 @@ func (s *Contrataciones) Mias(ctx context.Context, idUsuario string) ([]models.C
 		return nil, err
 	}
 
+	// Las resenas que ya dejo el usuario: el Front no vuelve a ofrecer el boton.
+	var mias []filaResena
+	or := &OpcionesUpstream{Query: map[string][]string{}}
+	or.Query.Set("query", QueryBeego(map[string]string{"IdReviewer": strconv.Itoa(id), "Activo": "true"}))
+	or.Query.Set("limit", "1000")
+	resenada := map[int]bool{}
+	if err := s.empleo.Get(ctx, "resenas", or, &mias); err == nil {
+		for _, r := range mias {
+			if r.IdPostulaciones != nil {
+				resenada[r.IdPostulaciones.Id] = true
+			}
+		}
+	}
+
 	vistas := map[int]bool{}
 	out := make([]models.Contratacion, 0, len(comoEmpleador)+len(comoEmpleado))
 	for _, grupo := range [][]filaContratacion{comoEmpleador, comoEmpleado} {
@@ -469,6 +483,7 @@ func (s *Contrataciones) Mias(ctx context.Context, idUsuario string) ([]models.C
 			vistas[f.Id] = true
 			c := s.aDominio(ctx, f)
 			c.SoyEmpleador = f.IdEmpleador == id
+			c.YaResenada = f.IdPostulaciones != nil && resenada[f.IdPostulaciones.Id]
 			out = append(out, c)
 		}
 	}

@@ -19,6 +19,10 @@ import (
 type Resenas struct {
 	empleo   *ClienteUpstream
 	catalogo *Catalogo
+
+	// cerrojos serializa las resenas de un mismo autor sobre una misma
+	// contratacion: dos envios a la vez pasaban los dos la comprobacion.
+	cerrojos Cerrojos
 }
 
 // NuevoResenas crea el servicio de resenas sobre el upstream de empleo y el
@@ -109,14 +113,31 @@ func (s *Resenas) Publicar(ctx context.Context, idAutor string, p PeticionResena
 		return nil, models.Validacion("Escribe un comentario.").ConCampo("comentario", "Obligatorio.")
 	}
 
-	idPost, err := s.postulacionCompartida(ctx, autor, sobre, p.PostulacionID)
+	idPost, soyEmpleador, err := s.postulacionCompartida(ctx, autor, sobre, p.PostulacionID)
 	if err != nil {
 		return nil, err
 	}
 
+	// Una resena por autor y contratacion (MID#52); el indice unico de la
+	// base lo respalda si dos instancias coinciden.
+	l := s.cerrojos.De(strconv.Itoa(idPost) + "|" + strconv.Itoa(autor))
+	l.Lock()
+	defer l.Unlock()
+	var previas []filaResena
+	op := &OpcionesUpstream{Query: map[string][]string{}}
+	op.Query.Set("query", QueryBeego(map[string]string{
+		"IdPostulaciones": strconv.Itoa(idPost), "IdReviewer": strconv.Itoa(autor), "Activo": "true"}))
+	op.Query.Set("limit", "1")
+	if err := s.empleo.Get(ctx, "resenas", op, &previas); err != nil {
+		return nil, err
+	}
+	if len(previas) > 0 {
+		return nil, models.Conflicto("Ya dejaste una resena de este servicio.")
+	}
+
 	// El contexto 'resena' distingue quien valora a quien.
 	nombreTipo := "empleador_a_empleado"
-	if !s.esEmpleadorDe(ctx, autor, idPost) {
+	if !soyEmpleador {
 		nombreTipo = "empleado_a_empleador"
 	}
 	idTipo, err := s.catalogo.IDTipo(ctx, "resena", nombreTipo)
@@ -150,51 +171,50 @@ func (s *Resenas) Publicar(ctx context.Context, idAutor string, p PeticionResena
 	}, nil
 }
 
-// postulacionCompartida verifica que autor y valorado hayan coincidido en una
-// contratacion, y devuelve la postulacion que lo acredita.
-func (s *Resenas) postulacionCompartida(ctx context.Context, autor, sobre int, preferida string) (int, error) {
-	var contrataciones []filaContratacion
-	o := &OpcionesUpstream{Query: map[string][]string{}}
-	o.Query.Set("query", QueryBeego(map[string]string{"Activo": "true"}))
-	o.Query.Set("limit", "500")
-	if err := s.empleo.Get(ctx, "contrataciones", o, &contrataciones); err != nil {
-		return 0, err
+// postulacionCompartida busca una contratacion COMPLETADA entre autor y
+// valorado (en cualquiera de los dos papeles) y devuelve su postulacion y si
+// el autor era el empleador. Se consulta por participantes: antes se leian
+// las primeras 500 contrataciones de todo el sistema y no se miraba el estado,
+// asi que se podia resenar antes de terminar el servicio.
+func (s *Resenas) postulacionCompartida(ctx context.Context, autor, sobre int, preferida string) (int, bool, error) {
+	idCompletada, err := s.catalogo.IDEstado(ctx, "contratacion", "completada")
+	if err != nil {
+		return 0, false, err
 	}
-
 	deseada, _ := strconv.Atoi(strings.TrimSpace(preferida))
-	var encontrada int
-	for _, c := range contrataciones {
-		juntos := (c.IdEmpleador == autor && c.IdEmpleado == sobre) ||
-			(c.IdEmpleado == autor && c.IdEmpleador == sobre)
-		if !juntos || c.IdPostulaciones == nil {
-			continue
+	encontrada, soyEmpleador, alguna := 0, false, false
+	for _, par := range [][2]int{{autor, sobre}, {sobre, autor}} {
+		var cs []filaContratacion
+		o := &OpcionesUpstream{Query: map[string][]string{}}
+		o.Query.Set("query", QueryBeego(map[string]string{
+			"IdEmpleador": strconv.Itoa(par[0]), "IdEmpleado": strconv.Itoa(par[1]), "Activo": "true"}))
+		o.Query.Set("limit", "1000")
+		if err := s.empleo.Get(ctx, "contrataciones", o, &cs); err != nil {
+			return 0, false, err
 		}
-		if deseada > 0 && c.IdPostulaciones.Id == deseada {
-			return deseada, nil
-		}
-		if encontrada == 0 {
-			encontrada = c.IdPostulaciones.Id
+		for _, c := range cs {
+			if c.IdPostulaciones == nil {
+				continue
+			}
+			alguna = true
+			if c.IdEstado != idCompletada {
+				continue
+			}
+			if deseada > 0 && c.IdPostulaciones.Id == deseada {
+				return deseada, par[0] == autor, nil
+			}
+			if encontrada == 0 {
+				encontrada, soyEmpleador = c.IdPostulaciones.Id, par[0] == autor
+			}
 		}
 	}
 	if encontrada == 0 {
-		return 0, models.Prohibido("Solo puedes valorar a alguien con quien hayas trabajado.")
+		if alguna {
+			return 0, false, models.Conflicto("Podras dejar la resena cuando el servicio este finalizado.")
+		}
+		return 0, false, models.Prohibido("Solo puedes valorar a alguien con quien hayas trabajado.")
 	}
-	return encontrada, nil
-}
-
-// esEmpleadorDe indica si el usuario es el empleador de la oferta a la que
-// pertenece la postulacion, para decidir que tipo de resena puede escribir.
-func (s *Resenas) esEmpleadorDe(ctx context.Context, usuario, idPostulacion int) bool {
-	var filas []filaContratacion
-	o := &OpcionesUpstream{Query: map[string][]string{}}
-	o.Query.Set("query", QueryBeego(map[string]string{
-		"IdPostulaciones": strconv.Itoa(idPostulacion),
-	}))
-	o.Query.Set("limit", "1")
-	if err := s.empleo.Get(ctx, "contrataciones", o, &filas); err != nil || len(filas) == 0 {
-		return false
-	}
-	return filas[0].IdEmpleador == usuario
+	return encontrada, soyEmpleador, nil
 }
 
 // recalcularPromedio actualiza rating_promedio y total_resenas del perfil.

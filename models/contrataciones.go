@@ -36,5 +36,7 @@ type Contratacion struct {
 	// SoyEmpleador le dice al frontend que lado de la relacion ocupa quien
 	// consulta, para decidir que acciones ofrecer.
 	SoyEmpleador bool           `json:"soyEmpleador"`
+	// YaResenada: quien pregunta ya dejo su resena de este servicio (MID#52).
+	YaResenada bool `json:"yaResenada"`
 	Agenda       []FranjaAgenda `json:"agenda,omitempty"`
 }
