@@ -58,8 +58,15 @@ func (c *Cuentas) LoginGoogle(ctx context.Context, clientID, credencial string) 
 	if usuario == nil || !usuario.Activo {
 		return nil, models.NoAutorizado("No hay una cuenta Jobsy con ese correo de Google. Registrate primero.")
 	}
+	cred, err := c.credencialDe(ctx, usuario.Id)
+	if err != nil {
+		return nil, err
+	}
+	if cred == nil || !cred.Activo || cred.Bloqueado {
+		return nil, models.NoAutorizado("Tu cuenta no puede iniciar sesion. Contacta a soporte.")
+	}
 	u := c.aDominio(*usuario)
-	token, _, err := c.auth.Emitir(u)
+	token, _, err := c.auth.Emitir(u, cred.VersionSesion)
 	if err != nil {
 		return nil, err
 	}

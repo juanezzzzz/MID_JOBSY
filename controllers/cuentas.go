@@ -234,6 +234,21 @@ func (c *PerfilController) DarDeBaja() {
 	c.SinContenido()
 }
 
+// CerrarSesion invalida todos los tokens del usuario, en todos sus equipos.
+// POST /api/usuarios/logout.
+func (c *PerfilController) CerrarSesion() {
+	id, err := c.UsuarioActual()
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	if err := svc.Cuentas.CerrarSesion(c.Contexto(), id); err != nil {
+		c.Fallo(err)
+		return
+	}
+	c.SinContenido()
+}
+
 // HojaVida devuelve la hoja de vida del usuario. GET /api/usuarios/hoja-de-vida.
 func (c *PerfilController) HojaVida() {
 	id, err := c.UsuarioActual()

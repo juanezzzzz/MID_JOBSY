@@ -164,6 +164,10 @@ func (c *SesionController) Prepare() {
 		c.Fallo(err)
 		c.StopRun()
 	}
+	if err := svc.Auth.Vigente(c.Contexto(), claims); err != nil {
+		c.Fallo(err)
+		c.StopRun()
+	}
 	c.Ctx.Request = c.Ctx.Request.WithContext(services.ConClaims(c.Ctx.Request.Context(), claims))
 }
 

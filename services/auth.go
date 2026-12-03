@@ -41,6 +41,9 @@ type Claims struct {
 	UsuarioID string     `json:"uid"`
 	Email     string     `json:"email"`
 	Rol       models.Rol `json:"rol"`
+	// Ver es la version de sesion de la credencial al emitir el token; si la
+	// credencial la sube (baja, contrasena, cierre de sesion), el token muere.
+	Ver int `json:"ver"`
 	jwt.RegisteredClaims
 }
 
@@ -50,6 +53,22 @@ type ServicioAuth struct {
 	secreto  []byte
 	duracion time.Duration
 	emisor   string
+	// vigente comprueba contra la base que la sesion no fue revocada. Nil solo
+	// en pruebas que no la necesitan.
+	vigente func(ctx context.Context, c *Claims) error
+}
+
+// ConVerificacion fija la comprobacion de sesion revocada que usa Vigente.
+func (s *ServicioAuth) ConVerificacion(f func(ctx context.Context, c *Claims) error) {
+	s.vigente = f
+}
+
+// Vigente rechaza un token valido por firma cuya sesion se revoco despues.
+func (s *ServicioAuth) Vigente(ctx context.Context, c *Claims) error {
+	if s.vigente == nil {
+		return nil
+	}
+	return s.vigente(ctx, c)
 }
 
 // NuevoServicioAuth crea el servicio de autenticacion con el secreto de firma y
@@ -88,7 +107,7 @@ func (s *ServicioAuth) HashFalso(password string) {
 }
 
 // Emitir firma un token para un usuario.
-func (s *ServicioAuth) Emitir(u models.Usuario) (string, time.Time, error) {
+func (s *ServicioAuth) Emitir(u models.Usuario, version int) (string, time.Time, error) {
 	ahora := time.Now()
 	expira := ahora.Add(s.duracion)
 
@@ -96,6 +115,7 @@ func (s *ServicioAuth) Emitir(u models.Usuario) (string, time.Time, error) {
 		UsuarioID: u.ID,
 		Email:     u.Email,
 		Rol:       u.Rol,
+		Ver:       version,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   u.ID,
 			Issuer:    s.emisor,
