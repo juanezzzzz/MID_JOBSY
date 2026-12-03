@@ -140,7 +140,7 @@ func configurar() error {
 		Monedero:         monedero,
 		Suscripciones:    services.NuevoSuscripciones(susc, catSvc),
 		Soporte:          services.NuevoSoporte(soporte, catSvc).ConUsuarios(core),
-		Admin:            services.NuevoAdmin(tienda, core, catSvc, svcTienda),
+		Admin:            services.NuevoAdmin(tienda, core, catSvc, svcTienda).ConEmpleo(empleo),
 		Auditoria:        services.NuevaAuditoria(soporte, svcCuentas),
 		Contrataciones:   services.NuevoContrataciones(empleo, catSvc, svcPagos).ConAvisos(avisos).ConUsuarios(core),
 		Resenas:          services.NuevoResenas(empleo, catSvc),

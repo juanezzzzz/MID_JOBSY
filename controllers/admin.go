@@ -2,6 +2,7 @@ package controllers
 
 import (
 	"net/http"
+	"time"
 
 	"api_MID/services"
 )
@@ -20,6 +21,21 @@ func (c *AdminTiendaController) Estadisticas() {
 		return
 	}
 	c.Responder(http.StatusOK, est)
+}
+
+// Analiticas devuelve las metricas del periodo ?periodo=7d|30d|12m (por
+// defecto 30d). GET /api/tienda/admin/analiticas.
+func (c *AdminTiendaController) Analiticas() {
+	p := c.GetString("periodo")
+	if p == "" {
+		p = "30d"
+	}
+	res, err := svc.Admin.Analiticas(c.Contexto(), p, time.Now())
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	c.Responder(http.StatusOK, res)
 }
 
 // Ventas devuelve la serie de ventas del ano indicado en ?ano.

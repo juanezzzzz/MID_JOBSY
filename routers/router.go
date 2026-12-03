@@ -125,6 +125,7 @@ func init() {
 	// ---- Administracion ----
 	beego.Router("/api/tienda/admin/estadisticas", &controllers.AdminTiendaController{}, "get:Estadisticas")
 	beego.Router("/api/tienda/admin/ventas", &controllers.AdminTiendaController{}, "get:Ventas")
+	beego.Router("/api/tienda/admin/analiticas", &controllers.AdminTiendaController{}, "get:Analiticas")
 	beego.Router("/api/tienda/admin/productos-top", &controllers.AdminTiendaController{}, "get:ProductosTop")
 	beego.Router("/api/tienda/admin/pedidos-recientes", &controllers.AdminTiendaController{}, "get:PedidosRecientes")
 	beego.Router("/api/tienda/admin/productos", &controllers.AdminTiendaController{}, "get:Productos;post:CrearProducto")

@@ -16,6 +16,7 @@ type Admin struct {
 	core      *ClienteUpstream
 	catalogo  *Catalogo
 	tiendaSvc *Tienda
+	empleo    *ClienteUpstream // analiticas; ver ConEmpleo
 }
 
 // NuevoAdmin construye el servicio de administracion con los upstreams de
@@ -75,21 +76,26 @@ func (a *Admin) Estadisticas(ctx context.Context) (*models.EstadisticasAdmin, er
 		return nil, err
 	}
 
-	// Jobsy_API lee y escribe las fechas en UTC, asi que CreadoEn llega en UTC
-	// y "hoy" y "este mes" se calculan en la misma zona.
-	hoy := time.Now().UTC().Format("2006-01-02")
-	mes := time.Now().UTC().Format("2006-01")
+	// Jobsy_API guarda las fechas en UTC; "hoy" y "este mes" son los de
+	// Colombia, asi que cada fecha se pasa a hora local antes de comparar.
+	hoy := time.Now().In(zonaColombia).Format("2006-01-02")
+	mes := hoy[:7]
 	pedidos = a.cobrados(ctx, pedidos)
 
 	est := &models.EstadisticasAdmin{ClientesRegistrados: len(usuarios)}
 	sumaRating, conRating := 0.0, 0
 
 	for _, p := range pedidos {
-		if strings.HasPrefix(p.CreadoEn, mes) {
+		t, ok := fechaLocal(p.CreadoEn)
+		if !ok {
+			continue
+		}
+		local := t.Format("2006-01-02")
+		if strings.HasPrefix(local, mes) {
 			est.VentasMes += p.Total
 			est.PedidosMes++
 		}
-		if strings.HasPrefix(p.CreadoEn, hoy) {
+		if local == hoy {
 			est.IngresosHoy += p.Total
 			est.PedidosHoy++
 		}
@@ -124,7 +130,7 @@ func redondear(v float64, decimales int) float64 {
 // Ventas agrega los pedidos por mes del ano pedido.
 func (a *Admin) Ventas(ctx context.Context, ano int) ([]models.PuntoVenta, error) {
 	if ano <= 0 {
-		ano = time.Now().UTC().Year()
+		ano = time.Now().In(zonaColombia).Year()
 	}
 
 	var pedidos []filaPedido
@@ -142,10 +148,15 @@ func (a *Admin) Ventas(ctx context.Context, ano int) ([]models.PuntoVenta, error
 	prefijo := strconv.Itoa(ano) + "-"
 
 	for _, p := range pedidos {
-		if !strings.HasPrefix(p.CreadoEn, prefijo) || len(p.CreadoEn) < 7 {
+		t, ok := fechaLocal(p.CreadoEn)
+		if !ok {
 			continue
 		}
-		m, err := strconv.Atoi(p.CreadoEn[5:7])
+		local := t.Format("2006-01")
+		if !strings.HasPrefix(local, prefijo) {
+			continue
+		}
+		m, err := strconv.Atoi(local[5:7])
 		if err != nil || m < 1 || m > 12 {
 			continue
 		}
