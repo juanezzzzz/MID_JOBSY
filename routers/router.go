@@ -22,6 +22,10 @@ func init() {
 	beego.InsertFilterChain("*", controllers.CORS)
 	beego.InsertFilterChain("*", controllers.Auditar)
 	beego.InsertFilterChain("*", controllers.LimitarPeticiones(240, 120))
+	// Mas estricto donde se adivinan contrasenas o se envian correos.
+	for _, r := range []string{"/api/usuarios/login", "/api/usuarios/login/google", "/api/usuarios/recuperar", "/api/usuarios/restablecer"} {
+		beego.InsertFilterChain(r, controllers.LimitarPeticiones(30, 10))
+	}
 
 	beego.BConfig.RecoverFunc = controllers.Recuperar
 	controllers.RegistrarErrores()

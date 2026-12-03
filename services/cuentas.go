@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"strconv"
 	"strings"
 	"sync"
@@ -31,7 +32,8 @@ type Cuentas struct {
 	muEnvios    sync.Mutex
 	ultimoEnvio map[string]time.Time
 
-	ses sesiones
+	ses      sesiones
+	intentos intentosLogin
 }
 
 // ConCorreo activa el envio del enlace de recuperacion de contrasena.
@@ -192,6 +194,12 @@ func (c *Cuentas) Login(ctx context.Context, p models.PeticionLogin) (*models.Re
 			ConCampo("password", "Obligatoria.")
 	}
 
+	// Tras MaxIntentosLogin fallos seguidos el correo espera BloqueoLogin,
+	// aunque la contrasena ahora sea la buena. Mismo trato si la cuenta no existe.
+	if c.intentos.bloqueado(p.Usuario) {
+		return nil, &models.Error{Codigo: models.CodLimite, Status: http.StatusTooManyRequests,
+			Mensaje: "Demasiados intentos fallidos. Espera 15 minutos e intenta de nuevo."}
+	}
 	usuario, err := c.porCorreo(ctx, p.Usuario)
 	if err != nil {
 		return nil, err
@@ -200,6 +208,7 @@ func (c *Cuentas) Login(ctx context.Context, p models.PeticionLogin) (*models.Re
 		// Se gasta el mismo tiempo que en una comparacion real para que la
 		// latencia no revele si la cuenta existe.
 		c.auth.HashFalso(p.Password)
+		c.intentos.fallo(p.Usuario)
 		return nil, models.NoAutorizado("Correo o contrasena incorrectos.")
 	}
 
@@ -209,13 +218,27 @@ func (c *Cuentas) Login(ctx context.Context, p models.PeticionLogin) (*models.Re
 	}
 	if cred == nil || !cred.Activo {
 		c.auth.HashFalso(p.Password)
+		c.intentos.fallo(p.Usuario)
 		return nil, models.NoAutorizado("Correo o contrasena incorrectos.")
 	}
+	if err := c.auth.Verificar(cred.PasswordHash, p.Password); err != nil {
+		c.intentos.fallo(p.Usuario)
+		// Contador persistente, para soporte y auditoria; si falla, el bloqueo en memoria sigue.
+		if e := c.core.Fijar(ctx, "credenciales/"+strconv.Itoa(cred.Id), map[string]any{
+			"IntentosFallidos": cred.IntentosFallidos + 1}); e != nil {
+			slog.Warn("no se pudo anotar el intento fallido", "credencial", cred.Id, "error", e)
+		}
+		slog.Warn("login fallido", "credencial", cred.Id, "intentos", cred.IntentosFallidos+1)
+		return nil, err
+	}
+	// El bloqueo de soporte se dice solo a quien conoce la contrasena: antes
+	// de verificarla, revelaba que cuentas estaban bloqueadas.
 	if cred.Bloqueado {
 		return nil, models.Prohibido("Tu cuenta esta bloqueada. Contacta a soporte.")
 	}
-	if err := c.auth.Verificar(cred.PasswordHash, p.Password); err != nil {
-		return nil, err
+	c.intentos.acierto(p.Usuario)
+	if cred.IntentosFallidos > 0 {
+		_ = c.core.Fijar(ctx, "credenciales/"+strconv.Itoa(cred.Id), map[string]any{"IntentosFallidos": 0})
 	}
 
 	u := c.aDominio(*usuario)

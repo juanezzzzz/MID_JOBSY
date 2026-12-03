@@ -220,21 +220,40 @@ func (l *limitador) permitir(clave string) bool {
 	return true
 }
 
-// clienteIP determina la IP del cliente para el rate limit: usa
-// X-Forwarded-For si hay un proxy propio delante, o RemoteAddr en otro caso.
+// clienteIP determina la IP del cliente para el limite y la bitacora.
 func clienteIP(r *http.Request) string {
-	// X-Forwarded-For solo es fiable detras de un proxy propio. Si el mid se
-	// expone directo, esta cabecera la puede falsear el cliente; en ese caso
-	// hay que ignorarla y quedarse con RemoteAddr.
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		if i := strings.IndexByte(xff, ','); i > 0 {
-			return strings.TrimSpace(xff[:i])
-		}
-		return strings.TrimSpace(xff)
+	var proxies []*net.IPNet
+	if svc != nil && svc.Cfg != nil {
+		proxies = svc.Cfg.ProxiesConfiables
 	}
+	return ipCliente(r, proxies)
+}
+
+// ipCliente usa RemoteAddr, salvo que venga de un proxy propio: entonces toma
+// la ultima IP de X-Forwarded-For, que es la que anadio ese proxy (las de la
+// izquierda las pudo escribir el cliente). Sin proxies confiables la cabecera
+// se ignora: el cliente la falsearia para esquivar el limite por IP.
+func ipCliente(r *http.Request, proxies []*net.IPNet) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		host = r.RemoteAddr
+	}
+	xff := r.Header.Get("X-Forwarded-For")
+	if xff == "" || !enRedes(net.ParseIP(host), proxies) {
+		return host
+	}
+	partes := strings.Split(xff, ",")
+	if ip := strings.TrimSpace(partes[len(partes)-1]); net.ParseIP(ip) != nil {
+		return ip
 	}
 	return host
+}
+
+func enRedes(ip net.IP, redes []*net.IPNet) bool {
+	for _, n := range redes {
+		if ip != nil && n.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
