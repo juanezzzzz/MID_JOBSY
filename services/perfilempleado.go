@@ -129,8 +129,16 @@ func (s *PerfilEmpleado) FijarDisponibilidad(ctx context.Context, idUsuario stri
 			return nil, err
 		}
 		if f.HoraFin <= f.HoraInicio {
-			return nil, invalido(c+"horaFin", "La hora de fin debe ser posterior a la de inicio.")
+			// Tambien descarta cruzar la medianoche: cada franja es de un solo dia.
+			return nil, invalido(c+"horaFin", "La hora de fin debe ser posterior a la de inicio (sin pasar de medianoche).")
 		}
+		if minutos(f.HoraFin)-minutos(f.HoraInicio) < DuracionMinFranja {
+			return nil, invalido(c+"horaFin", "Cada franja debe durar al menos una hora.")
+		}
+	}
+	// Sin solapes en el mismo dia: 08:00-18:00 y 13:00-17:00 no pueden convivir.
+	if err := validarSolapes(franjas); err != nil {
+		return nil, err
 	}
 
 	// La tabla admite una fila por (perfil, dia, turno), y las filas viejas no se
@@ -147,7 +155,7 @@ func (s *PerfilEmpleado) FijarDisponibilidad(ctx context.Context, idUsuario stri
 		}
 		k := clave{idDia, turnoDe(f.HoraInicio)}
 		if _, dup := nuevas[k]; dup {
-			return nil, invalido(c+"horaInicio", "Solo puedes tener una franja de manana, una de tarde y una de noche por dia.")
+			return nil, invalido(c+"horaInicio", nombreDia(f.Dia)+": solo puedes tener una franja de manana (antes de las 12), una de tarde y una de noche (desde las 18).")
 		}
 		nuevas[k] = f
 	}
@@ -164,13 +172,25 @@ func (s *PerfilEmpleado) FijarDisponibilidad(ctx context.Context, idUsuario stri
 		existentes[clave{f.IdDiaSemana, f.IdTurno}] = f
 	}
 
+	// Sin transacciones: si una escritura falla despues de otras, se avisa que
+	// la agenda quedo a medias en vez de un error generico.
+	escritas := 0
+	aMedias := func(err error) error {
+		if escritas == 0 {
+			return err
+		}
+		e := models.Upstream("empleo", err)
+		e.Mensaje = "Se guardo solo una parte de tu disponibilidad. Vuelve a guardar para completarla."
+		return e
+	}
 	for k, f := range nuevas {
 		if fila, ok := existentes[k]; ok {
 			if err := s.empleo.Fijar(ctx, "disponibilidad_empleado/"+strconv.Itoa(fila.Id), map[string]any{
 				"HoraInicio": f.HoraInicio, "HoraFin": f.HoraFin, "Activo": true,
 			}); err != nil {
-				return nil, err
+				return nil, aMedias(err)
 			}
+			escritas++
 			continue
 		}
 		var creada map[string]any
@@ -182,14 +202,16 @@ func (s *PerfilEmpleado) FijarDisponibilidad(ctx context.Context, idUsuario stri
 			"HoraFin":            f.HoraFin,
 			"Activo":             true,
 		}, &creada); err != nil {
-			return nil, err
+			return nil, aMedias(err)
 		}
+		escritas++
 	}
 	for k, fila := range existentes {
 		if _, sigue := nuevas[k]; !sigue && fila.Activo {
 			if err := s.empleo.Fijar(ctx, "disponibilidad_empleado/"+strconv.Itoa(fila.Id), map[string]any{"Activo": false}); err != nil {
-				return nil, err
+				return nil, aMedias(err)
 			}
+			escritas++
 		}
 	}
 
@@ -309,4 +331,35 @@ func turnoDe(horaInicio string) int {
 	default:
 		return 3
 	}
+}
+
+// DuracionMinFranja es la franja mas corta que se acepta, en minutos.
+const DuracionMinFranja = 60
+
+// nombresDia para los mensajes: «Martes: la franja ... se cruza con ...».
+var nombresDia = map[string]string{"lun": "Lunes", "mar": "Martes", "mie": "Miercoles", "jue": "Jueves", "vie": "Viernes", "sab": "Sabado", "dom": "Domingo"}
+
+func nombreDia(d string) string {
+	if n, ok := nombresDia[normalizar(d)]; ok {
+		return n
+	}
+	return d
+}
+
+// validarSolapes rechaza dos franjas del mismo dia que se cruzan y senala la
+// segunda (franjas[i].horaInicio). Las horas ya estan validadas.
+func validarSolapes(franjas []models.FranjaAgenda) error {
+	for i, b := range franjas {
+		for j := 0; j < i; j++ {
+			a := franjas[j]
+			if normalizar(a.Dia) != normalizar(b.Dia) {
+				continue
+			}
+			if a.HoraInicio < b.HoraFin && b.HoraInicio < a.HoraFin {
+				return invalido("franjas["+strconv.Itoa(i)+"].horaInicio",
+					nombreDia(b.Dia)+": la franja "+b.HoraInicio+"-"+b.HoraFin+" se cruza con "+a.HoraInicio+"-"+a.HoraFin+".")
+			}
+		}
+	}
+	return nil
 }

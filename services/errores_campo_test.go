@@ -44,3 +44,21 @@ func TestErroresDeValidacionTraenElCampo(t *testing.T) {
 		t.Fatalf("el tope de experiencias debia señalar el campo: %v", c)
 	}
 }
+
+func TestFranjasSinSolapesNiDuplicados(t *testing.T) {
+	casos := []struct {
+		franjas []models.FranjaAgenda
+		campo   string
+	}{
+		{[]models.FranjaAgenda{{Dia: "lun", HoraInicio: "08:00", HoraFin: "18:00"}, {Dia: "lun", HoraInicio: "13:00", HoraFin: "17:00"}}, "franjas[1].horaInicio"},
+		{[]models.FranjaAgenda{{Dia: "mar", HoraInicio: "08:00", HoraFin: "12:00"}, {Dia: "mar", HoraInicio: "08:00", HoraFin: "12:00"}}, "franjas[1].horaInicio"},
+	}
+	for _, c := range casos {
+		if got := campos(t, validarSolapes(c.franjas)); got[c.campo] == "" {
+			t.Fatalf("%v: esperaba error en %s, fue %v", c.franjas, c.campo, got)
+		}
+	}
+	if validarSolapes([]models.FranjaAgenda{{Dia: "lun", HoraInicio: "08:00", HoraFin: "12:00"}, {Dia: "lun", HoraInicio: "12:00", HoraFin: "16:00"}, {Dia: "mar", HoraInicio: "08:00", HoraFin: "12:00"}}) != nil {
+		t.Fatal("franjas contiguas o de otro dia son validas")
+	}
+}
