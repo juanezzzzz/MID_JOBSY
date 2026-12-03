@@ -178,10 +178,9 @@ func (s *Ofertas) Listar(ctx context.Context, f models.FiltrosOferta) (models.Pa
 
 	// El CRUD de Beego solo admite igualdad por campo: no hay rangos ni OR.
 	// El precio, el texto libre y los filtros multivalor se aplican aqui.
+	// La ciudad se filtra en coincide(): el upstream compara exacto y
+	// «medellin» no encontraba «Medellín» (MID#57).
 	filtros := map[string]string{"Activo": "true"}
-	if c := strings.TrimSpace(f.Ciudad); c != "" {
-		filtros["Ciudad"] = c
-	}
 	// Solo las ofertas vigentes. El buscador filtraba unicamente por Activo,
 	// asi que mostraba tambien las pausadas, las cerradas y las borradas: los
 	// cuatro estados que el catalogo distingue no se usaban para nada.
@@ -261,6 +260,9 @@ func coincide(o models.Oferta, f models.FiltrosOferta) bool {
 		return false
 	}
 	if len(f.Modalidad) > 0 && !contiene(f.Modalidad, o.Modalidad) {
+		return false
+	}
+	if c := normalizar(f.Ciudad); c != "" && !strings.Contains(normalizar(o.Ciudad), c) {
 		return false
 	}
 	if !coincideOficio(o.Etiquetas, f.Oficio) {
