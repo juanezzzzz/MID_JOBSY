@@ -218,9 +218,6 @@ func (s *PerfilRegistro) perfilEmpleo(ctx context.Context, idUsuario int, p mode
 	if bio := strings.TrimSpace(p.Experiencia); bio != "" {
 		fila["Bio"] = bio
 	}
-	if p.DistanciaKm > 0 {
-		fila["DistanciaMaxKm"] = int(p.DistanciaKm)
-	}
 	if b := strings.TrimSpace(p.Barrio); b != "" {
 		fila["BarrioZona"] = b
 	}
@@ -375,7 +372,7 @@ func (s *PerfilRegistro) FijarDocumento(ctx context.Context, idUsuario int, naci
 }
 
 // ActualizarEmpleo aplica al perfil de empleo lo que el asistente pide despues
-// de crear la cuenta (experiencia, modalidad, distancia, barrio). Si el
+// de crear la cuenta (experiencia, modalidad, barrio). Si el
 // empleado aun no tiene perfil se crea; un empleador no tiene y no se toca.
 func (s *PerfilRegistro) ActualizarEmpleo(ctx context.Context, idUsuario int, rol models.Rol, p models.PeticionRegistro) error {
 	idPerfil, err := s.idPerfilEmpleo(ctx, idUsuario)
@@ -411,9 +408,6 @@ func (s *PerfilRegistro) ActualizarEmpleo(ctx context.Context, idUsuario int, ro
 		cambios["IdModalidadTrabajo"] = idModalidad
 		cambios["Modalidades"] = lista
 	}
-	if p.DistanciaKm > 0 {
-		cambios["DistanciaMaxKm"] = int(p.DistanciaKm)
-	}
 	if b := strings.TrimSpace(p.Barrio); b != "" {
 		cambios["BarrioZona"] = b
 	}
@@ -433,9 +427,6 @@ func empleoDesdeCambios(cambios map[string]any) (models.PeticionRegistro, bool) 
 	}
 	if v, ok := cambios["barrio"].(string); ok {
 		p.Barrio, hay = v, true
-	}
-	if v, ok := cambios["distanciaKm"].(float64); ok {
-		p.DistanciaKm, hay = v, true
 	}
 	if v, ok := cambios["aniosExperiencia"].(float64); ok {
 		a := int(v)

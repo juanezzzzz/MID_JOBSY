@@ -54,6 +54,8 @@ type PeticionRegistro struct {
 	Documento       string      `json:"documento,omitempty"`
 	Ciudad          string      `json:"ciudad,omitempty"`
 	Barrio          string      `json:"barrio,omitempty"`
+	// DistanciaKm se retiro (Jobsy_Front#93): se acepta para no romper clientes
+	// viejos con DisallowUnknownFields, y se descarta.
 	DistanciaKm     float64     `json:"distanciaKm,omitempty"`
 	Modalidades     []Modalidad `json:"modalidades,omitempty"`
 	Experiencia     string      `json:"experiencia,omitempty"`

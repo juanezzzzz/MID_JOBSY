@@ -398,9 +398,6 @@ func validarRegistro(p models.PeticionRegistro) error {
 		n := normalizar(p.Nacionalidad)
 		errs = append(errs, ValidarDocumento("documento", p.Documento, n == "" || n == "colombiana"))
 	}
-	if p.DistanciaKm != 0 {
-		errs = append(errs, ValidarRango("distanciaKm", "La distancia", p.DistanciaKm, 1, DistanciaMax))
-	}
 	for _, err := range errs {
 		if err != nil {
 			return err
@@ -757,9 +754,6 @@ func (c *Cuentas) ActualizarPerfil(ctx context.Context, idUsuario string, cambio
 		errs := []error{
 			ValidarTexto("barrio", "El barrio", empleo.Barrio, 0, 100),
 			ValidarTexto("experiencia", "La experiencia", empleo.Experiencia, 0, 1000),
-		}
-		if empleo.DistanciaKm != 0 {
-			errs = append(errs, ValidarRango("distanciaKm", "La distancia", empleo.DistanciaKm, 1, DistanciaMax))
 		}
 		for _, err := range errs {
 			if err != nil {

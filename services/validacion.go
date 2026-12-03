@@ -30,7 +30,6 @@ const (
 	HorasMax      = 12
 	EdadMin       = 18
 	EdadMax       = 80
-	DistanciaMax  = 100 // km
 )
 
 var (
