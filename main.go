@@ -126,7 +126,7 @@ func configurar() error {
 	svcTienda := services.NuevoTienda(tienda, catSvc, svcPagos).ConAvisos(avisos)
 	svcCuentas := services.NuevoCuentas(core, svcAuth).ConPerfil(services.NuevoPerfilRegistro(core, empleo, cat, catSvc)).
 		ConCorreo(services.NuevoCorreo(cfg), cfg.URLFront)
-	controllers.Configurar(&controllers.Servicios{
+	servicios := &controllers.Servicios{
 		Cfg:              cfg,
 		Auth:             svcAuth,
 		Cuentas:          svcCuentas,
@@ -153,7 +153,13 @@ func configurar() error {
 		Carrito:          services.NuevoCarrito(tienda, catSvc),
 		MetodosGuardados: services.NuevoMetodosGuardados(tienda, catSvc),
 		PerfilEmpleado:   services.NuevoPerfilEmpleado(empleo, catSvc),
-	})
+	}
+	servicios.Baja = &services.Baja{
+		Cuentas: servicios.Cuentas, Contrataciones: servicios.Contrataciones, Empleador: servicios.Empleador,
+		Postulaciones: servicios.Postulaciones, Suscripciones: servicios.Suscripciones, Carrito: servicios.Carrito,
+		Monedero: servicios.Monedero, Soporte: servicios.Soporte, Tienda: servicios.Tienda,
+	}
+	controllers.Configurar(servicios)
 
 	slog.Info("middleware listo",
 		"puerto", cfg.Puerto,

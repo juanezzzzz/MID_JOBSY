@@ -72,6 +72,7 @@ func init() {
 	beego.Router("/api/usuarios/perfil/foto", &controllers.PerfilController{}, "post:SubirFoto")
 	beego.Router("/api/usuarios/password", &controllers.PerfilController{}, "put:CambiarPassword")
 	beego.Router("/api/usuarios/baja", &controllers.PerfilController{}, "post:DarDeBaja")
+	beego.Router("/api/usuarios/baja/resumen", &controllers.PerfilController{}, "get:ResumenBaja")
 	beego.Router("/api/usuarios/logout", &controllers.PerfilController{}, "post:CerrarSesion")
 	beego.Router("/api/usuarios/hoja-de-vida", &controllers.PerfilController{}, "get:HojaVida;put:ActualizarHojaVida")
 	beego.Router("/api/usuarios/hoja-de-vida/archivo", &controllers.PerfilController{}, "post:SubirCV")

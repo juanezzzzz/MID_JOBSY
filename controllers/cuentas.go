@@ -227,11 +227,33 @@ func (c *PerfilController) DarDeBaja() {
 		c.Fallo(err)
 		return
 	}
-	if err := svc.Cuentas.DarDeBaja(c.Contexto(), id, p.Password); err != nil {
+	// Con el orquestador, la baja comprueba bloqueos y aplica sus efectos
+	// (MID#62); sin el (pruebas de la capa HTTP), solo cierra la cuenta.
+	baja := svc.Cuentas.DarDeBaja
+	if svc.Baja != nil {
+		baja = svc.Baja.Ejecutar
+	}
+	if err := baja(c.Contexto(), id, p.Password); err != nil {
 		c.Fallo(err)
 		return
 	}
 	c.SinContenido()
+}
+
+// ResumenBaja dice que pasara al dar de baja la cuenta y si algo lo impide.
+// GET /api/usuarios/baja/resumen.
+func (c *PerfilController) ResumenBaja() {
+	id, err := c.UsuarioActual()
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	r, err := svc.Baja.Resumen(c.Contexto(), id)
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	c.Responder(http.StatusOK, r)
 }
 
 // CerrarSesion invalida todos los tokens del usuario, en todos sus equipos.
