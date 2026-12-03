@@ -29,6 +29,7 @@ type Empleados struct {
 	core     *ClienteUpstream
 	empleo   *ClienteUpstream
 	catalogo *Catalogo
+	usuarios *ClienteUpstream // configuraciones de privacidad; ver ConPrivacidad
 }
 
 // NuevoEmpleados crea el servicio de empleados sobre Core_api (usuarios),
@@ -110,11 +111,26 @@ type filaPerfilEspecialidad struct {
 // Hace tres lecturas: usuario y perfil pueden ir en paralelo porque son
 // independientes; las especialidades necesitan el id del perfil, asi que van
 // despues. No hay forma de evitar ese segundo salto con un backend CRUD.
-func (s *Empleados) PorID(ctx context.Context, idUsuario string) (*models.Empleado, error) {
+//
+// visor es el usuario que la pide ("" si es anonimo): un perfil privado solo
+// lo ven el propio usuario y quien tiene relacion laboral con el.
+func (s *Empleados) PorID(ctx context.Context, idUsuario, visor string) (*models.Empleado, error) {
 	id, err := strconv.Atoi(strings.TrimSpace(idUsuario))
 	if err != nil || id <= 0 {
 		return nil, models.Validacion("Identificador de empleado invalido.")
 	}
+	if ok, err := s.puedeVer(ctx, id, visor); err != nil {
+		return nil, err
+	} else if !ok {
+		// Igual que un usuario inexistente: no se revela que el perfil existe.
+		return nil, models.NoEncontrado("ese empleado")
+	}
+	return s.ficha(ctx, id)
+}
+
+// ficha arma el empleado sin mirar la privacidad: para quien ya tiene
+// relacion con el (las postulaciones recibidas por un empleador).
+func (s *Empleados) ficha(ctx context.Context, id int) (*models.Empleado, error) {
 
 	var (
 		usuario  filaUsuario
@@ -123,7 +139,7 @@ func (s *Empleados) PorID(ctx context.Context, idUsuario string) (*models.Emplea
 
 	// Leemos por filtro en vez de por /:id porque la ruta de GetAll no llama
 	// a LoadRelated, que es donde estaban los panicos del backend.
-	err = EnParalelo(
+	err := EnParalelo(
 		func() error {
 			var filas []filaUsuario
 			o := &OpcionesUpstream{Query: map[string][]string{}}
@@ -272,6 +288,18 @@ func (s *Empleados) Listar(ctx context.Context, busqueda string, pagina, tamano 
 	if err := s.core.Get(ctx, "usuarios", o, &todas); err != nil {
 		return vacia, err
 	}
+	// Fuera quienes pidieron no salir en busquedas o tienen el perfil privado.
+	ocultos, err := s.ocultos(ctx)
+	if err != nil {
+		return vacia, err
+	}
+	visibles := todas[:0]
+	for _, u := range todas {
+		if !ocultos[u.Id] {
+			visibles = append(visibles, u)
+		}
+	}
+	todas = visibles
 	total := len(todas)
 	desde := min((pagina-1)*tamano, total)
 	hasta := min(desde+tamano, total)

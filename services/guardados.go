@@ -58,7 +58,7 @@ func (s *Guardados) Mios(ctx context.Context, idUsuario string) ([]models.Emplea
 	fns := make([]func() error, len(filas))
 	for i, f := range filas {
 		fns[i] = func() error {
-			if e, err := s.empleados.PorID(ctx, strconv.Itoa(f.IdEmpleado)); err == nil {
+			if e, err := s.empleados.PorID(ctx, strconv.Itoa(f.IdEmpleado), idUsuario); err == nil {
 				res[i], ok[i] = *e, true
 			}
 			return nil
@@ -82,7 +82,7 @@ func (s *Guardados) Guardar(ctx context.Context, idUsuario, idEmpleado string) (
 		return nil, err
 	}
 	// Valida que sea un empleado real: la FK solo comprueba que sea un usuario.
-	emp, err := s.empleados.PorID(ctx, idEmpleado)
+	emp, err := s.empleados.PorID(ctx, idEmpleado, idUsuario)
 	if err != nil {
 		return nil, err
 	}

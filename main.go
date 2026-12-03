@@ -120,7 +120,7 @@ func configurar() error {
 	svcAuth := services.NuevoServicioAuth(cfg.JWTSecreto, cfg.JWTDuracion)
 	avisos := services.NuevoNotificaciones(usuarios, catSvc)
 	svcOfertas := services.NuevoOfertas(empleo, catSvc)
-	svcEmpleados := services.NuevoEmpleados(core, empleo, catSvc)
+	svcEmpleados := services.NuevoEmpleados(core, empleo, catSvc).ConPrivacidad(usuarios)
 	svcPostulaciones := services.NuevoPostulaciones(empleo, catSvc).ConAvisos(avisos)
 	svcPagos := services.NuevoPagos(tienda, catSvc, registroPago, monedero)
 	svcTienda := services.NuevoTienda(tienda, catSvc, svcPagos)

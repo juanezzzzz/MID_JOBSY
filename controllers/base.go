@@ -171,6 +171,25 @@ func (c *SesionController) Prepare() {
 	c.Ctx.Request = c.Ctx.Request.WithContext(services.ConClaims(c.Ctx.Request.Context(), claims))
 }
 
+// UsuarioOpcional devuelve el id del usuario si la peticion trae un token
+// valido y vigente, o "" si es anonima: para rutas publicas que muestran mas
+// a quien tiene sesion. Un token invalido cuenta como anonimo.
+func (c *BaseController) UsuarioOpcional() string {
+	cab := c.Ctx.Input.Header("Authorization")
+	if cab == "" {
+		return ""
+	}
+	token, err := services.TokenDesdeCabecera(cab)
+	if err != nil {
+		return ""
+	}
+	cl, err := svc.Auth.Validar(token)
+	if err != nil || svc.Auth.Vigente(c.Contexto(), cl) != nil {
+		return ""
+	}
+	return cl.UsuarioID
+}
+
 // UsuarioActual devuelve el id del usuario del token.
 func (c *SesionController) UsuarioActual() (string, error) {
 	cl, ok := services.ClaimsDesdeCtx(c.Contexto())

@@ -43,7 +43,7 @@ func (c *EmpleadosController) Destacados() {
 // Detalle devuelve el perfil de un empleado por su :id.
 // GET /api/usuarios/empleados/:id.
 func (c *EmpleadosController) Detalle() {
-	emp, err := svc.Empleados.PorID(c.Contexto(), c.ParamID())
+	emp, err := svc.Empleados.PorID(c.Contexto(), c.ParamID(), c.UsuarioOpcional())
 	if err != nil {
 		c.Fallo(err)
 		return

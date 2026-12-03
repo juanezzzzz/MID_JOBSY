@@ -196,7 +196,7 @@ func (s *Empleador) Recibidas(ctx context.Context, idEmpleador, idOferta string)
 		tareas[i] = func() error {
 			// Sin ficha se muestra la postulacion igual: el candidato puede no
 			// tener perfil de empleo completo.
-			if e, err := s.empleados.PorID(ctx, strconv.Itoa(p.IdEmpleado)); err == nil {
+			if e, err := s.empleados.ficha(ctx, p.IdEmpleado); err == nil {
 				out[i].Empleado = e
 			}
 			return nil

@@ -132,7 +132,7 @@ func (c *Cuentas) aDominio(f filaUsuarioCompleto) models.Usuario {
 		Telefono:      f.Telefono,
 		Rol:           rol,
 		FotoURL:       f.FotoUrl,
-		Verificado:    f.PerfilPublico,
+		// Se completa con verificado(): sale de los documentos aprobados.
 		Ciudad:        f.Ciudad,
 		FechaRegistro: f.CreadoEn,
 	}
@@ -242,6 +242,7 @@ func (c *Cuentas) Login(ctx context.Context, p models.PeticionLogin) (*models.Re
 	}
 
 	u := c.aDominio(*usuario)
+	u.Verificado = c.perfil.Verificado(ctx, usuario.Id)
 	token, _, err := c.auth.Emitir(u, cred.VersionSesion)
 	if err != nil {
 		return nil, err
@@ -667,6 +668,7 @@ func (c *Cuentas) Perfil(ctx context.Context, idUsuario string) (*models.Usuario
 		return nil, err
 	}
 	u := c.aDominio(*f)
+	u.Verificado = c.perfil.Verificado(ctx, id)
 	return &u, nil
 }
 
@@ -819,5 +821,6 @@ func (c *Cuentas) ActualizarPerfil(ctx context.Context, idUsuario string, cambio
 		return nil, err
 	}
 	u := c.aDominio(*completo)
+	u.Verificado = c.perfil.Verificado(ctx, id)
 	return &u, nil
 }
