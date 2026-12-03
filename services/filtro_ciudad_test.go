@@ -18,3 +18,15 @@ func TestFiltroCiudadSinTildesNiMayusculas(t *testing.T) {
 		t.Fatal("Bogotá no deberia coincidir con Medellín")
 	}
 }
+
+// MID#57: buscar empleados por parte del nombre o del apellido.
+func TestCoincideNombre(t *testing.T) {
+	for _, b := range []string{"", "valentina", "VALEN", "ospina", "valen osp", "Valentína"} {
+		if !coincideNombre("Valentina Ospina", normalizar(b)) {
+			t.Fatalf("%q deberia encontrar a Valentina Ospina", b)
+		}
+	}
+	if coincideNombre("Valentina Ospina", normalizar("laura")) {
+		t.Fatal("laura no deberia encontrar a Valentina")
+	}
+}

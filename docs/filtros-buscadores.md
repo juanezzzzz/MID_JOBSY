@@ -16,14 +16,15 @@ Todos se aplican en el MID **antes de paginar**, así el total coincide con los 
 ## Empleados — `GET /api/usuarios/empleados`
 | Parámetro | Regla | Revisión |
 |---|---|---|
-| `busqueda` | contiene, en nombre, especialidades y ciudad | cubre la ciudad: no hace falta un filtro aparte |
+| `busqueda` | cada palabra aparece en nombre y apellido, sin tildes ni mayúsculas | antes era igualdad exacta de `Nombre` en el upstream: «valentina» o «Valen» no encontraban a «Valentina». Corregido (`TestCoincideNombre`). El Front la ofrece como «Buscar por nombre» |
 | `oficio` | especialidad que contiene el oficio | se mantiene |
 | `dias` + `horas` | disponible todos los días elegidos, al menos `horas` cada día | se mantiene |
 
 ## Redundantes o sin uso
 - Ninguno sin uso: todos los parámetros los envía el Front.
+- Empleados no tiene filtro de ciudad; la ficha muestra la ciudad pero no se puede filtrar por ella (ver propuestos).
 - `busqueda` y `ciudad` se solapan en ofertas (la búsqueda también mira la ciudad). Se conservan los dos porque la ciudad es un campo propio del buscador, combinable con un texto.
 
 ## Propuestos (no implementados, sin pedido de producto)
-- Empleados: tarifa máxima y modalidad, para igualar al buscador de ofertas.
+- Empleados: ciudad, tarifa máxima y modalidad, para igualar al buscador de ofertas.
 - Ofertas: orden por tarifa o por fecha (hoy, de la más reciente).
