@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"api_MID/models"
+	"api_MID/services"
 )
 
 // MisOfertas lista las ofertas del empleador con su estado, fotos y cuantas
@@ -77,6 +78,7 @@ func (c *EmpleoController) SubirFotoOferta() {
 	}
 	dato, err := svc.Empleador.AgregarFoto(c.Contexto(), id, c.ParamID(), url)
 	if err != nil {
+		services.BorrarSubidos(c.Contexto(), svc.Almacen, url)
 		c.Fallo(err)
 		return
 	}

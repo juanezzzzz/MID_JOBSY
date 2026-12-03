@@ -377,6 +377,8 @@ func (c *TiendaController) PublicarResenaProducto() {
 		Calificacion: cal, Titulo: r.FormValue("titulo"), Comentario: r.FormValue("comentario"), Fotos: fotos,
 	})
 	if err != nil {
+		// Resena rechazada (validacion o duplicada a la vez): sus fotos sobran.
+		services.BorrarSubidos(c.Contexto(), svc.Almacen, fotos...)
 		c.Fallo(err)
 		return
 	}

@@ -232,10 +232,11 @@ func (c *AdminTiendaController) RenombrarCategoria() {
 	c.Responder(http.StatusOK, dato)
 }
 
-// BorrarCategoria elimina la categoria :id. Responde 204.
-// DELETE /api/tienda/admin/categorias/:id.
+// BorrarCategoria elimina la categoria :id. Responde 204. Con ?moverA=<id>
+// sus productos pasan antes a esa categoria.
+// DELETE /api/tienda/admin/categorias/:id[?moverA=:id].
 func (c *AdminTiendaController) BorrarCategoria() {
-	if err := svc.Tienda.AdminBorrarCategoria(c.Contexto(), c.ParamID()); err != nil {
+	if err := svc.Tienda.AdminBorrarCategoria(c.Contexto(), c.ParamID(), c.GetString("moverA")); err != nil {
 		c.Fallo(err)
 		return
 	}

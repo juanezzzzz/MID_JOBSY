@@ -1189,21 +1189,34 @@ func (s *Tienda) categoriaPorID(ctx context.Context, id int) (*filaCategoria, er
 	return &cats[0], nil
 }
 
+var errNombreCategoriaOcupado = "Ya existe una categoria con ese nombre."
+
 // exigirNombreLibre impide dos categorias activas con el mismo nombre: el
-// frontend filtra productos por nombre de categoria.
+// frontend filtra productos por nombre de categoria. Es el aviso amable; la
+// garantia ante dos altas a la vez es el indice unico ux_categorias_tienda_nombre.
 func (s *Tienda) exigirNombreLibre(ctx context.Context, nombre string, excepto int) error {
 	var cats []filaCategoria
 	o := &OpcionesUpstream{Query: map[string][]string{}}
-	o.Query.Set("limit", "200")
+	o.Query.Set("query", QueryBeego(map[string]string{"Activa": "true"}))
+	o.Query.Set("limit", "5000")
 	if err := s.tienda.Get(ctx, "categorias_tienda", o, &cats); err != nil {
 		return err
 	}
 	for _, c := range cats {
 		if c.Activa && c.Id != excepto && strings.EqualFold(strings.TrimSpace(c.Nombre), nombre) {
-			return models.Conflicto("Ya existe una categoria con ese nombre.")
+			return models.Conflicto(errNombreCategoriaOcupado).ConCampo("nombre", errNombreCategoriaOcupado)
 		}
 	}
 	return nil
+}
+
+// nombreOcupado traduce el choque con el indice unico (otra alta simultanea
+// con el mismo nombre) al mismo mensaje que la comprobacion previa.
+func nombreOcupado(err error) error {
+	if e := models.Desde(err); e.Codigo == models.CodConflicto {
+		return models.Conflicto(errNombreCategoriaOcupado).ConCampo("nombre", errNombreCategoriaOcupado).Con(err)
+	}
+	return err
 }
 
 // AdminCrearCategoria da de alta una categoria vacia.
@@ -1224,7 +1237,7 @@ func (s *Tienda) AdminCrearCategoria(ctx context.Context, nombre string) (*model
 		"Icono":  "",
 		"Activa": true,
 	}, &creada); err != nil {
-		return nil, err
+		return nil, nombreOcupado(err)
 	}
 	return &models.Categoria{ID: strconv.Itoa(creada.Id), Nombre: nombre, Slug: babosa(nombre)}, nil
 }
@@ -1250,13 +1263,16 @@ func (s *Tienda) AdminRenombrarCategoria(ctx context.Context, idCategoria, nombr
 		return nil, err
 	}
 	if err := s.tienda.Fijar(ctx, "categorias_tienda/"+strconv.Itoa(id), map[string]any{"Nombre": nombre}); err != nil {
-		return nil, err
+		return nil, nombreOcupado(err)
 	}
 	return &models.Categoria{ID: strconv.Itoa(id), Nombre: nombre, Slug: babosa(nombre)}, nil
 }
 
-// AdminBorrarCategoria retira una categoria sin productos.
-func (s *Tienda) AdminBorrarCategoria(ctx context.Context, idCategoria string) error {
+// AdminBorrarCategoria retira una categoria. Si tiene productos hay que
+// indicar en moverA la categoria activa que los recibe; sin ella responde 409.
+// Si un traslado falla a mitad, la categoria sigue activa con los productos que
+// queden y se puede reintentar.
+func (s *Tienda) AdminBorrarCategoria(ctx context.Context, idCategoria, moverA string) error {
 	id, err := IDNumerico(idCategoria)
 	if err != nil {
 		return err
@@ -1267,12 +1283,31 @@ func (s *Tienda) AdminBorrarCategoria(ctx context.Context, idCategoria string) e
 	var prods []filaProducto
 	o := &OpcionesUpstream{Query: map[string][]string{}}
 	o.Query.Set("query", QueryBeego(map[string]string{"IdCategoriasTienda": strconv.Itoa(id)}))
-	o.Query.Set("limit", "1")
+	o.Query.Set("limit", "5000")
 	if err := s.tienda.Get(ctx, "productos", o, &prods); err != nil {
 		return err
 	}
 	if len(prods) > 0 {
-		return models.Conflicto("La categoria tiene productos. Muevelos a otra antes de borrarla.")
+		if strings.TrimSpace(moverA) == "" {
+			return models.Conflicto("La categoria tiene productos. Elige a que categoria moverlos antes de borrarla.")
+		}
+		destino, err := IDNumerico(moverA)
+		if err != nil {
+			return err
+		}
+		if destino == id {
+			return models.Validacion("Elige otra categoria para los productos.").ConCampo("moverA", "Debe ser otra categoria.")
+		}
+		if _, err := s.categoriaPorID(ctx, destino); err != nil {
+			return err
+		}
+		for _, p := range prods {
+			if err := s.tienda.Fijar(ctx, "productos/"+strconv.Itoa(p.Id), map[string]any{
+				"IdCategoriasTienda": map[string]any{"Id": destino},
+			}); err != nil {
+				return err
+			}
+		}
 	}
 	return s.tienda.Fijar(ctx, "categorias_tienda/"+strconv.Itoa(id), map[string]any{"Activa": false})
 }

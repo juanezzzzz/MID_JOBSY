@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -47,6 +48,11 @@ func main() {
 		if err := beego.BeeApp.Server.Shutdown(ctx); err != nil {
 			slog.Error("el apagado no termino a tiempo", "error", err)
 		}
+		// Con las peticiones ya atendidas, se escribe la auditoria pendiente
+		// dentro del mismo plazo; lo que no alcance queda en el respaldo.
+		if auditoria != nil {
+			auditoria.Cerrar(ctx)
+		}
 	}()
 
 	beego.Run()
@@ -55,6 +61,9 @@ func main() {
 
 // configurar carga app.conf y deja listas las dependencias de los
 // controladores.
+// auditoria se cierra en el apagado para no perder lo encolado.
+var auditoria *services.Auditoria
+
 func configurar() error {
 	cfg, err := services.CargarConfig()
 	if err != nil {
@@ -129,6 +138,7 @@ func configurar() error {
 	svcPagos.ConReposicion(svcTienda.ReponerStock)
 	svcCuentas := services.NuevoCuentas(core, svcAuth).ConPerfil(services.NuevoPerfilRegistro(core, empleo, cat, catSvc)).
 		ConCorreo(services.NuevoCorreo(cfg), cfg.URLFront)
+	auditoria = services.NuevaAuditoria(soporte, svcCuentas, filepath.Join(cfg.DirArchivos, ".auditoria", "pendiente.jsonl"))
 	servicios := &controllers.Servicios{
 		Cfg:              cfg,
 		Auth:             svcAuth,
@@ -144,7 +154,7 @@ func configurar() error {
 		Suscripciones:    services.NuevoSuscripciones(susc, catSvc),
 		Soporte:          services.NuevoSoporte(soporte, catSvc).ConUsuarios(core),
 		Admin:            services.NuevoAdmin(tienda, core, catSvc, svcTienda).ConEmpleo(empleo),
-		Auditoria:        services.NuevaAuditoria(soporte, svcCuentas),
+		Auditoria:        auditoria,
 		Contrataciones:   services.NuevoContrataciones(empleo, catSvc, svcPagos).ConAvisos(avisos).ConUsuarios(core),
 		Resenas:          services.NuevoResenas(empleo, catSvc),
 		Notificaciones:   avisos,
