@@ -127,7 +127,7 @@ func init() {
 	beego.Router("/api/suscripciones/mi-suscripcion", &controllers.SuscripcionesController{}, "get:MiSuscripcion")
 	beego.Router("/api/suscripciones/suscribir", &controllers.SuscripcionesController{}, "post:Suscribir")
 
-	beego.Router("/api/legal/aceptaciones", &controllers.LegalController{}, "post:Aceptar")
+	beego.Router("/api/legal/aceptaciones", &controllers.LegalController{}, "get:MisAceptaciones;post:Aceptar")
 
 	beego.Router("/api/soporte/reportes", &controllers.SoporteController{}, "get:MisReportes;post:CrearReporte")
 	beego.Router("/api/soporte/reportes/:id/mensajes", &controllers.SoporteController{}, "get:MensajesReporte;post:ResponderReporte")

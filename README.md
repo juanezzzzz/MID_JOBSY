@@ -149,7 +149,7 @@ Inventario contrastado con `routers/router.go` en `develop` (93 rutas, 2026-12-0
 | Suscripciones | Planes, suscripción actual y alta | `/api/suscripciones/*` |
 | Soporte | Reportes con hilo de mensajes; máquina de estados con motivo, responsable e historial; el admin responde, cambia el estado o retira | `/api/soporte/*` |
 | Admin | Revisión de documentos de verificación (cola, aprobar, rechazar con motivo), estadísticas, ventas, analíticas, productos y stock, categorías (nombre único, mover productos al borrar), pedidos (estado, reembolso, devoluciones), auditoría | `/api/tienda/admin/*`, `/api/admin/{auditoria,documentos}` |
-| Legal y auditoría | Aceptaciones legales escritas en línea; bitácora de peticiones con respaldo y reinyección | `/api/legal/aceptaciones` |
+| Legal y auditoría | Aceptaciones legales escritas en línea y consulta de la última versión aceptada por documento (re-aceptación); bitácora de peticiones con respaldo y reinyección | `/api/legal/aceptaciones` |
 | Archivos | Subidas validadas por contenido, nombre generado y límite por carpeta; sin huérfanos al reemplazar. Documentos y CV solo con sesión, al titular o a un admin | `/archivos/*`, `/api/archivos/*` |
 
 ### Demo (sin dinero ni bancos reales)

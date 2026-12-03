@@ -130,6 +130,27 @@ func (c *LegalController) Aceptar() {
 	c.SinContenido()
 }
 
+// MisAceptaciones devuelve {documento: version} con la ultima version que el
+// usuario acepto de cada documento. GET /api/legal/aceptaciones.
+func (c *LegalController) MisAceptaciones() {
+	id, err := c.UsuarioActual()
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	n, err := strconv.Atoi(id)
+	if err != nil {
+		c.Fallo(models.Validacion("Sesion invalida."))
+		return
+	}
+	res, err := svc.Auditoria.MisAceptaciones(c.Contexto(), n)
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	c.Responder(http.StatusOK, res)
+}
+
 // AdminAuditoriaController es la consulta de la bitacora en el panel admin.
 type AdminAuditoriaController struct {
 	AdminController
