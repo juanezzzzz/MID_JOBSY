@@ -83,6 +83,7 @@ func init() {
 	beego.Router("/api/usuarios/guardados", &controllers.PerfilController{}, "get:MisGuardados;post:GuardarPerfil")
 	beego.Router("/api/usuarios/guardados/:id", &controllers.PerfilController{}, "delete:QuitarGuardado")
 	beego.Router("/api/tienda/productos/:id/resenas", &controllers.TiendaController{}, "post:PublicarResenaProducto")
+	beego.Router("/api/tienda/productos/:id/resenas/puedo", &controllers.TiendaController{}, "get:PuedoResenar")
 
 	// GET /api/empleo/ofertas es publico (OfertasController); POST exige sesion.
 	beego.Router("/api/empleo/ofertas", &controllers.EmpleoController{}, "post:CrearOferta")

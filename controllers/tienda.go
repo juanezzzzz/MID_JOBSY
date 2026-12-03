@@ -1,6 +1,7 @@
 package controllers
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -361,6 +362,12 @@ func (c *TiendaController) PublicarResenaProducto() {
 		return
 	}
 	cal, _ := strconv.Atoi(r.FormValue("calificacion"))
+	// Primero la regla (compro y no reseno aun): una resena rechazada no
+	// debe dejar fotos huerfanas en disco.
+	if _, err := svc.ResenasProductos.Elegible(c.Contexto(), id, c.ParamID()); err != nil {
+		c.Fallo(err)
+		return
+	}
 	fotos, err := c.recibirArchivos("fotos", "resenas", 3)
 	if err != nil {
 		c.Fallo(err)
@@ -374,6 +381,26 @@ func (c *TiendaController) PublicarResenaProducto() {
 		return
 	}
 	c.Responder(http.StatusCreated, res)
+}
+
+// PuedoResenar dice si el usuario puede resenar el producto :id y, si no,
+// por que. GET /api/tienda/productos/:id/resenas/puedo.
+func (c *TiendaController) PuedoResenar() {
+	id, err := c.UsuarioActual()
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	res := map[string]any{"puede": true}
+	if _, err := svc.ResenasProductos.Elegible(c.Contexto(), id, c.ParamID()); err != nil {
+		var e *models.Error
+		if !errors.As(err, &e) || (e.Status != http.StatusForbidden && e.Status != http.StatusConflict) {
+			c.Fallo(err)
+			return
+		}
+		res = map[string]any{"puede": false, "motivo": e.Mensaje}
+	}
+	c.Responder(http.StatusOK, res)
 }
 
 // SuscribirBoletin agrega un correo al boletin del blog. Publica.
