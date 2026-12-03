@@ -277,7 +277,7 @@ func (s *PerfilRegistro) FijarEspecialidades(ctx context.Context, idUsuario int,
 	for _, e := range elegidas {
 		id := idEspecialidad(catalogo, e)
 		if id == 0 {
-			return models.Validacion(fmt.Sprintf("La especialidad %q no existe.", e))
+			return models.Validacion(fmt.Sprintf("La especialidad %q no existe.", e)).ConCampo("especialidades", "No existe.")
 		}
 		quiero[id] = true
 	}

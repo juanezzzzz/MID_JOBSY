@@ -58,7 +58,7 @@ func (c *SesionController) recibirArchivo(campo, carpeta string) (string, error)
 
 	_, cabecera, err := r.FormFile(campo)
 	if err != nil {
-		return "", models.Validacion("Falta el archivo en el campo " + campo + ".")
+		return "", models.Validacion("Falta el archivo en el campo " + campo + ".").ConCampo(campo, "Obligatorio.")
 	}
 	return c.guardarArchivo(cabecera, carpeta)
 }
@@ -77,7 +77,7 @@ func (c *SesionController) recibirArchivos(campo, carpeta string, max int) ([]st
 	}
 	cabeceras := r.MultipartForm.File[campo]
 	if len(cabeceras) > max {
-		return nil, models.Validacion(fmt.Sprintf("Puedes adjuntar como maximo %d archivos.", max))
+		return nil, models.Validacion(fmt.Sprintf("Puedes adjuntar como maximo %d archivos.", max)).ConCampo(campo, "Demasiados archivos.")
 	}
 	urls := make([]string, 0, len(cabeceras))
 	for _, h := range cabeceras {

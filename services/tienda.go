@@ -522,7 +522,7 @@ func (s *Tienda) Checkout(ctx context.Context, idUsuario string, p PeticionCheck
 		return nil, err
 	}
 	if len(p.Items) == 0 {
-		return nil, models.Validacion("El carrito esta vacio.")
+		return nil, models.Validacion("El carrito esta vacio.").ConCampo("items", "Vacio.")
 	}
 	if strings.TrimSpace(p.MetodoPago) == "" {
 		return nil, models.Validacion("Falta el metodo de pago.").ConCampo("metodoPago", "Obligatorio.")
@@ -564,11 +564,11 @@ func (s *Tienda) Checkout(ctx context.Context, idUsuario string, p PeticionCheck
 
 	for _, it := range p.Items {
 		if it.Cantidad <= 0 {
-			return nil, models.Validacion("Las cantidades deben ser mayores que cero.")
+			return nil, models.Validacion("Las cantidades deben ser mayores que cero.").ConCampo("items", "Cantidad invalida.")
 		}
 		id, err := IDNumerico(it.Producto.ID)
 		if err != nil {
-			return nil, models.Validacion("Hay un producto invalido en el carrito.")
+			return nil, models.Validacion("Hay un producto invalido en el carrito.").ConCampo("items", "Producto invalido.")
 		}
 
 		var filas []filaProducto
@@ -579,7 +579,7 @@ func (s *Tienda) Checkout(ctx context.Context, idUsuario string, p PeticionCheck
 			return nil, err
 		}
 		if len(filas) == 0 || !filas[0].Activo {
-			return nil, models.Validacion(fmt.Sprintf("El producto %s ya no esta disponible.", it.Producto.ID))
+			return nil, models.Validacion(fmt.Sprintf("El producto %s ya no esta disponible.", it.Producto.ID)).ConCampo("items", "No disponible.")
 		}
 		prod := filas[0]
 		if prod.Stock < it.Cantidad {

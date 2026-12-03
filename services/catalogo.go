@@ -338,11 +338,11 @@ func (c *Catalogo) IDModalidad(ctx context.Context, m models.Modalidad) (int, er
 	if m == models.ModalidadPresencial {
 		return 0, models.Validacion(
 			"La modalidad 'presencial' no existe en el catalogo de la base. " +
-				"Es una modalidad de lugar, no de jornada; hay que decidirla a nivel de producto.")
+				"Es una modalidad de lugar, no de jornada; hay que decidirla a nivel de producto.").ConCampo("modalidades", "No existe.")
 	}
 	nombreBase, ok := modalidadFrontABase[m]
 	if !ok {
-		return 0, models.Validacion(fmt.Sprintf("Modalidad desconocida: %q.", m))
+		return 0, models.Validacion(fmt.Sprintf("Modalidad desconocida: %q.", m)).ConCampo("modalidades", "Desconocida.")
 	}
 	if err := c.asegurar(ctx); err != nil {
 		return 0, err

@@ -24,7 +24,7 @@ func (c *Cuentas) LoginGoogle(ctx context.Context, clientID, credencial string) 
 		return nil, models.NoImplementado("El inicio de sesion con Google no esta configurado.")
 	}
 	if strings.TrimSpace(credencial) == "" {
-		return nil, models.Validacion("Falta la credencial de Google.")
+		return nil, models.Validacion("Falta la credencial de Google.").ConCampo("credencial", "Obligatoria.")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()

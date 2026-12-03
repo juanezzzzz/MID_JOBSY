@@ -126,7 +126,7 @@ func (p *Pagos) MetodosDisponibles(ctx context.Context) ([]map[string]any, error
 // silencio.
 func (p *Pagos) Cobrar(ctx context.Context, idUsuario int, correo string, idPedido int, idContratacion *int, monto float64, d DatosPago) (*ResultadoPago, error) {
 	if monto <= 0 {
-		return nil, models.Validacion("El monto debe ser mayor que cero.")
+		return nil, models.Validacion("El monto debe ser mayor que cero.").ConCampo("monto", "Mayor que cero.")
 	}
 
 	via, err := p.registro.Para(d.Metodo)

@@ -189,8 +189,16 @@ func validarHojaVida(h models.HojaVida) error {
 			return err
 		}
 	}
-	if len(h.Experiencias) > 20 || len(h.Educacion) > 10 || len(h.Habilidades) > 30 || len(h.Certificaciones) > 20 {
-		return models.Validacion("Demasiados elementos: hasta 20 experiencias, 10 estudios, 30 habilidades y 20 certificaciones.")
+	for _, l := range []struct {
+		campo, texto string
+		n, max      int
+	}{
+		{"experiencias", "experiencias", len(h.Experiencias), 20}, {"educacion", "estudios", len(h.Educacion), 10},
+		{"habilidades", "habilidades", len(h.Habilidades), 30}, {"certificaciones", "certificaciones", len(h.Certificaciones), 20},
+	} {
+		if l.n > l.max {
+			return invalido(l.campo, "Puedes registrar hasta "+strconv.Itoa(l.max)+" "+l.texto+".")
+		}
 	}
 	for i, e := range h.Experiencias {
 		c := "experiencias[" + strconv.Itoa(i) + "]"

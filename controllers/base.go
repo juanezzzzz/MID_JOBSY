@@ -18,6 +18,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strconv"
 
 	"github.com/beego/beego/v2/server/web"
@@ -116,11 +117,17 @@ func (c *BaseController) Fallo(err error) {
 // LeerJSON deserializa el body rechazando campos desconocidos, para que un
 // typo del cliente no pase silenciosamente. El limite de tamano lo pone
 // Beego con maxmemory en app.conf.
+var reCampoDesconocido = regexp.MustCompile(`unknown field "([^"]+)"`)
+
 func (c *BaseController) LeerJSON(destino any) error {
 	dec := json.NewDecoder(bytes.NewReader(c.Ctx.Input.RequestBody))
 	dec.DisallowUnknownFields()
 
 	if err := dec.Decode(destino); err != nil {
+		// json: unknown field "x" -> se dice cual sobra.
+		if m := reCampoDesconocido.FindStringSubmatch(err.Error()); m != nil {
+			return models.Validacion("El campo «"+m[1]+"» no se reconoce.").ConCampo(m[1], "Campo desconocido.").Con(err)
+		}
 		return models.Validacion("El cuerpo de la peticion no es JSON valido.").Con(err)
 	}
 	// Un segundo objeto pegado al primero es casi siempre un error del cliente.

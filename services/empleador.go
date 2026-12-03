@@ -311,7 +311,7 @@ func (s *Empleador) AgregarFoto(ctx context.Context, idEmpleador, idOferta, url 
 		return nil, err
 	}
 	if len(fotos) >= 10 {
-		return nil, models.Validacion("Una oferta admite como maximo 10 fotos.")
+		return nil, models.Validacion("Una oferta admite como maximo 10 fotos.").ConCampo("fotos", "Maximo 10.")
 	}
 	var creada map[string]any
 	if err := s.empleo.Post(ctx, "oferta_fotos", map[string]any{

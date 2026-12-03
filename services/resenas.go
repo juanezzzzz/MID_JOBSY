@@ -96,7 +96,7 @@ func (s *Resenas) Publicar(ctx context.Context, idAutor string, p PeticionResena
 			ConCampo("sobreUsuarioId", "Invalido.")
 	}
 	if autor == sobre {
-		return nil, models.Validacion("No puedes valorarte a ti mismo.")
+		return nil, models.Validacion("No puedes valorarte a ti mismo.").ConCampo("sobreUsuarioId", "Eres tu.")
 	}
 	if p.Calificacion < 1 || p.Calificacion > 5 {
 		return nil, models.Validacion("La calificacion debe estar entre 1 y 5.").

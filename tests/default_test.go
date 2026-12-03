@@ -176,6 +176,10 @@ func TestCampoDesconocidoEs400(t *testing.T) {
 	if c := codigoError(t, w); c != models.CodValidacion {
 		t.Errorf("codigo = %s", c)
 	}
+	// MID#46: se dice cual campo sobra.
+	if !strings.Contains(w.Body.String(), `"clave"`) {
+		t.Errorf("el error deberia nombrar el campo desconocido: %s", w.Body.String())
+	}
 }
 
 // Una ruta que no existe responde 404 en JSON, no la pagina de Beego.

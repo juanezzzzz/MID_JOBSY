@@ -213,7 +213,7 @@ func (s *Carrito) productoVendible(ctx context.Context, idProducto string) (*fil
 // Agregar suma unidades de un producto al carrito.
 func (s *Carrito) Agregar(ctx context.Context, idUsuario, idProducto string, cantidad int) (*models.Carrito, error) {
 	if cantidad <= 0 {
-		return nil, models.Validacion("La cantidad debe ser mayor que cero.")
+		return nil, models.Validacion("La cantidad debe ser mayor que cero.").ConCampo("cantidad", "Mayor que cero.")
 	}
 	return s.cambiar(ctx, idUsuario, idProducto, func(actual int) int { return actual + cantidad })
 }
@@ -225,7 +225,7 @@ func (s *Carrito) Agregar(ctx context.Context, idUsuario, idProducto string, can
 // negativas.
 func (s *Carrito) Fijar(ctx context.Context, idUsuario, idProducto string, cantidad int) (*models.Carrito, error) {
 	if cantidad < 0 {
-		return nil, models.Validacion("La cantidad no puede ser negativa.")
+		return nil, models.Validacion("La cantidad no puede ser negativa.").ConCampo("cantidad", "Cero o mas.")
 	}
 	return s.cambiar(ctx, idUsuario, idProducto, func(int) int { return cantidad })
 }

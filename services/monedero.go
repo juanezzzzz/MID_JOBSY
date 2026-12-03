@@ -128,7 +128,7 @@ func (m *Monedero) escribir(ctx context.Context, f *filaSaldo) error {
 // Abonar suma dinero al monedero.
 func (m *Monedero) Abonar(ctx context.Context, idUsuario int, monto float64, concepto string) error {
 	if monto <= 0 {
-		return models.Validacion("El monto a abonar debe ser mayor que cero.")
+		return models.Validacion("El monto a abonar debe ser mayor que cero.").ConCampo("monto", "Mayor que cero.")
 	}
 
 	l := m.bloqueoDe(idUsuario)
@@ -148,7 +148,7 @@ func (m *Monedero) Abonar(ctx context.Context, idUsuario int, monto float64, con
 // como ganado (TotalGanado es lo que cobro por su trabajo).
 func (m *Monedero) Recargar(ctx context.Context, idUsuario int, monto float64) error {
 	if monto <= 0 {
-		return models.Validacion("El monto a recargar debe ser mayor que cero.")
+		return models.Validacion("El monto a recargar debe ser mayor que cero.").ConCampo("monto", "Mayor que cero.")
 	}
 	l := m.bloqueoDe(idUsuario)
 	l.Lock()
@@ -164,7 +164,7 @@ func (m *Monedero) Recargar(ctx context.Context, idUsuario int, monto float64) e
 // Cargar descuenta del monedero. Falla si no alcanza.
 func (m *Monedero) Cargar(ctx context.Context, idUsuario int, monto float64, concepto string) error {
 	if monto <= 0 {
-		return models.Validacion("El monto a cobrar debe ser mayor que cero.")
+		return models.Validacion("El monto a cobrar debe ser mayor que cero.").ConCampo("monto", "Mayor que cero.")
 	}
 
 	l := m.bloqueoDe(idUsuario)

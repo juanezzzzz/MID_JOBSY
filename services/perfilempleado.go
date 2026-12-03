@@ -111,21 +111,25 @@ func (s *PerfilEmpleado) FijarDisponibilidad(ctx context.Context, idUsuario stri
 		return nil, err
 	}
 
-	for _, f := range franjas {
-		if f.HoraInicio == "" || f.HoraFin == "" {
-			return nil, models.Validacion("Cada franja necesita hora de inicio y de fin.")
+	for i, f := range franjas {
+		c := "franjas[" + strconv.Itoa(i) + "]."
+		if f.HoraInicio == "" {
+			return nil, invalido(c+"horaInicio", "Cada franja necesita hora de inicio y de fin.")
 		}
-		if err := ValidarHora("horaInicio", f.HoraInicio); err != nil {
+		if f.HoraFin == "" {
+			return nil, invalido(c+"horaFin", "Cada franja necesita hora de inicio y de fin.")
+		}
+		if err := ValidarHora(c+"horaInicio", f.HoraInicio); err != nil {
 			return nil, err
 		}
-		if err := ValidarHora("horaFin", f.HoraFin); err != nil {
+		if err := ValidarHora(c+"horaFin", f.HoraFin); err != nil {
 			return nil, err
 		}
-		if err := ValidarTexto("nota", "La nota", f.Nota, 0, 200); err != nil {
+		if err := ValidarTexto(c+"nota", "La nota", f.Nota, 0, 200); err != nil {
 			return nil, err
 		}
 		if f.HoraFin <= f.HoraInicio {
-			return nil, models.Validacion("La hora de fin debe ser posterior a la de inicio.")
+			return nil, invalido(c+"horaFin", "La hora de fin debe ser posterior a la de inicio.")
 		}
 	}
 
@@ -135,14 +139,15 @@ func (s *PerfilEmpleado) FijarDisponibilidad(ctx context.Context, idUsuario stri
 	// ignorando el error, y el indice unico las rechazaba en silencio.
 	type clave struct{ dia, turno int }
 	nuevas := map[clave]models.FranjaAgenda{}
-	for _, f := range franjas {
+	for i, f := range franjas {
+		c := "franjas[" + strconv.Itoa(i) + "]."
 		idDia, err := s.catalogo.IDDiaSemana(ctx, f.Dia)
 		if err != nil {
-			return nil, models.Validacion("Dia de la semana desconocido: " + f.Dia)
+			return nil, invalido(c+"dia", "Dia de la semana desconocido: "+f.Dia)
 		}
 		k := clave{idDia, turnoDe(f.HoraInicio)}
 		if _, dup := nuevas[k]; dup {
-			return nil, models.Validacion("Solo puedes tener una franja de manana, una de tarde y una de noche por dia.")
+			return nil, invalido(c+"horaInicio", "Solo puedes tener una franja de manana, una de tarde y una de noche por dia.")
 		}
 		nuevas[k] = f
 	}
