@@ -127,15 +127,23 @@ func (c *AdminTiendaController) BorrarProducto() {
 }
 
 // AjustarStock suma (o resta, si es negativo) el delta al stock del producto
-// :id. POST /api/tienda/admin/productos/:id/stock.
+// :id, con un motivo que queda en la bitacora (Front#103).
+// POST /api/tienda/admin/productos/:id/stock con {"delta","motivo"}.
 func (c *AdminTiendaController) AjustarStock() {
 	var p struct {
-		Delta int `json:"delta"`
+		Delta  int    `json:"delta"`
+		Motivo string `json:"motivo"`
 	}
 	if err := c.LeerJSON(&p); err != nil {
 		c.Fallo(err)
 		return
 	}
+	motivo, err := services.MotivoAjusteStock(p.Motivo)
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	c.Ctx.Input.SetData(datoAuditDetalle, detalleJSON(map[string]any{"producto": c.ParamID(), "delta": p.Delta, "motivo": motivo}))
 	prod, err := svc.Tienda.AdminAjustarStock(c.Contexto(), c.ParamID(), p.Delta)
 	if err != nil {
 		c.Fallo(err)

@@ -16,6 +16,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -337,7 +338,7 @@ func texto(v any) string {
 func (c *Catalogo) IDModalidad(ctx context.Context, m models.Modalidad) (int, error) {
 	if m == models.ModalidadPresencial {
 		return 0, models.Validacion(
-			"La modalidad 'presencial' no existe en el catalogo de la base. " +
+			"La modalidad 'presencial' no existe en el catalogo de la base. "+
 				"Es una modalidad de lugar, no de jornada; hay que decidirla a nivel de producto.").ConCampo("modalidades", "No existe.")
 	}
 	nombreBase, ok := modalidadFrontABase[m]
@@ -506,4 +507,40 @@ func (c *Catalogo) DiaSemanaDesdeID(ctx context.Context, id int) (string, error)
 		return "", models.Upstream("catalogo", fmt.Errorf("id_dia_semana %d no esta en el catalogo", id))
 	}
 	return nombre, nil
+}
+
+// EstadosRequeridos son los estados que el MID usa por nombre (Jobsy_API#31).
+// Si una base no los tiene, esas operaciones fallan con 502; al arrancar se
+// avisa en el log en lugar de descubrirlo con el primer usuario.
+var EstadosRequeridos = map[string][]string{
+	"carrito":       {"activo", "pagado"},
+	"certificacion": {"pendiente"},
+	"contratacion":  {"activa", "cancelada", "completada"},
+	"documento":     {"pendiente", "rechazado", "verificado"},
+	"oferta":        {"activa", "cerrada"},
+	"pago":          {"aprobado", "pendiente", "rechazado", "reembolsado"},
+	"pedido":        {"cancelado", "devolucion_solicitada", "entregado", "enviado", "pagado", "pendiente", "procesando", "reembolsado"},
+	"postulacion":   {"aceptado", "cancelado", "pendiente", "rechazado", "revisando"},
+	"reporte":       {"abierto", "cerrado", "en_revision", "respondido", "resuelto"},
+	"suscripcion":   {"activa"},
+}
+
+// EstadosFaltantes devuelve "contexto/nombre" de cada estado requerido que
+// el catalogo cargado no tiene.
+func (c *Catalogo) EstadosFaltantes(ctx context.Context) ([]string, error) {
+	if err := c.asegurar(ctx); err != nil {
+		return nil, err
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	var faltan []string
+	for contexto, nombres := range EstadosRequeridos {
+		for _, n := range nombres {
+			if _, ok := c.estados[contexto][n]; !ok {
+				faltan = append(faltan, contexto+"/"+n)
+			}
+		}
+	}
+	sort.Strings(faltan)
+	return faltan, nil
 }

@@ -274,10 +274,6 @@ func (s *Empleados) Listar(ctx context.Context, f FiltroEmpleados, pagina, taman
 		"Activo":          "true",
 		"IdRolesUsuarios": strconv.Itoa(idRolEmpleado),
 	}
-	if b := strings.TrimSpace(busqueda); b != "" {
-		// Beego traduce query=Campo:valor a un LIKE por defecto en strings.
-		filtros["Nombre"] = b
-	}
 
 	o := &OpcionesUpstream{Query: map[string][]string{}}
 	o.Query.Set("query", QueryBeego(filtros))
@@ -297,9 +293,12 @@ func (s *Empleados) Listar(ctx context.Context, f FiltroEmpleados, pagina, taman
 	if err != nil {
 		return vacia, err
 	}
+	// La busqueda se aplica aqui: el upstream compara Nombre por igualdad
+	// exacta y «valentina» o «Valen» no encontraban a «Valentina» (MID#57).
+	b := normalizar(busqueda)
 	visibles := todas[:0]
 	for _, u := range todas {
-		if !ocultos[u.Id] {
+		if !ocultos[u.Id] && coincideNombre(u.Nombre+" "+u.Apellido, b) {
 			visibles = append(visibles, u)
 		}
 	}
@@ -481,4 +480,16 @@ func listaModalidades(s string) []string {
 		}
 	}
 	return out
+}
+
+// coincideNombre: cada palabra buscada aparece en el nombre completo, sin
+// tildes ni mayusculas. Busqueda vacia coincide con todos.
+func coincideNombre(nombreCompleto, busquedaNormalizada string) bool {
+	n := normalizar(nombreCompleto)
+	for _, p := range strings.Fields(busquedaNormalizada) {
+		if !strings.Contains(n, p) {
+			return false
+		}
+	}
+	return true
 }
