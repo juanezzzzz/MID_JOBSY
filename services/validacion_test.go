@@ -106,6 +106,13 @@ func TestFechasYRangos(t *testing.T) {
 	if ValidarTarifa("t", 1) == nil || ValidarTarifa("t", 99_999_999) == nil || ValidarTarifa("t", 25000) != nil {
 		t.Error("la tarifa no se valida bien")
 	}
+	if ValidarPago("t", 1500000, models.PagoMes) != nil || ValidarPago("t", 18000, models.PagoMes) == nil ||
+		ValidarPago("t", 750000, models.PagoQuincena) != nil || ValidarPago("t", 1500000, models.PagoHora) == nil {
+		t.Error("el pago segun periodo no se valida bien")
+	}
+	if ValidarPeriodo("p", "semana") == nil || ValidarPeriodo("p", models.PagoQuincena) != nil || PeriodoDe("") != models.PagoHora {
+		t.Error("el periodo de pago no se valida bien")
+	}
 	menor := time.Now().AddDate(-10, 0, 0).Format("2006-01-02")
 	if _, err := ValidarFechaNacimiento(menor); err == nil {
 		t.Error("un menor de edad no deberia poder registrarse")

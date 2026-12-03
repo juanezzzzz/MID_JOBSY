@@ -20,6 +20,9 @@ type Contratacion struct {
 	DuracionHoras float64 `json:"duracionHoras"`
 	Tarifa        float64 `json:"tarifa"`
 	TotalEstimado float64 `json:"totalEstimado"`
+	// PeriodoPago de la oferta: con hora, el total es tarifa x horas; con
+	// quincena o mes, la tarifa ya es el pago del periodo.
+	PeriodoPago PeriodoPago `json:"periodoPago,omitempty"`
 	Descripcion   string  `json:"descripcion,omitempty"`
 	Nota          string  `json:"nota,omitempty"`
 	Fecha         string  `json:"fecha"`

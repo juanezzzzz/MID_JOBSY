@@ -17,13 +17,24 @@ const (
 	ModalidadFinDeSemana  Modalidad = "fin_de_semana"
 )
 
+// PeriodoPago dice a que periodo corresponde el pago de una oferta.
+type PeriodoPago string
+
+const (
+	PagoHora     PeriodoPago = "hora"
+	PagoQuincena PeriodoPago = "quincena"
+	PagoMes      PeriodoPago = "mes"
+)
+
 type Oferta struct {
 	ID               string    `json:"id"`
 	Titulo           string    `json:"titulo"`
 	Descripcion      string    `json:"descripcion,omitempty"`
 	Tamano           Tamano    `json:"tamano"`
 	EsLujo           bool      `json:"esLujo,omitempty"`
-	PrecioHora       float64   `json:"precioHora"`
+	// PrecioHora es el pago por PeriodoPago; el nombre viene de cuando todo era por hora.
+	PrecioHora       float64     `json:"precioHora"`
+	PeriodoPago      PeriodoPago `json:"periodoPago"`
 	Moneda           string    `json:"moneda"`
 	Horario          string    `json:"horario"`
 	Direccion        string    `json:"direccion"`

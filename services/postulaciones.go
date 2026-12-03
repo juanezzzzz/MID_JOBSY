@@ -138,11 +138,6 @@ func (s *Postulaciones) Crear(ctx context.Context, idEmpleado string, p Peticion
 	if err := ValidarTexto("mensaje", "El mensaje", p.Mensaje, 0, 1000); err != nil {
 		return nil, err
 	}
-	if p.Tarifa != 0 {
-		if err := ValidarTarifa("tarifa", p.Tarifa); err != nil {
-			return nil, err
-		}
-	}
 	if strings.TrimSpace(p.HoraInicio) != "" {
 		if err := ValidarHora("horaInicio", p.HoraInicio); err != nil {
 			return nil, err
@@ -168,6 +163,12 @@ func (s *Postulaciones) Crear(ctx context.Context, idEmpleado string, p Peticion
 	}
 	if len(ofertas) == 0 || !ofertas[0].Activo {
 		return nil, models.NoEncontrado("esa oferta")
+	}
+	if p.Tarifa != 0 {
+		// La tarifa propuesta va en el periodo de la oferta: hora, quincena o mes.
+		if err := ValidarPago("tarifa", p.Tarifa, PeriodoDe(ofertas[0].PeriodoPago)); err != nil {
+			return nil, err
+		}
 	}
 	if ofertas[0].IdEmpleador == empleado {
 		return nil, models.Validacion("No puedes postularte a tu propia oferta.")

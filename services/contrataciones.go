@@ -44,6 +44,7 @@ func (s *Contrataciones) ConUsuarios(core *ClienteUpstream) *Contrataciones {
 // que no se pueda leer se deja vacio: son datos de presentacion.
 func (s *Contrataciones) completar(ctx context.Context, cs []models.Contratacion) {
 	titulos := map[string]string{}
+	periodos := map[string]models.PeriodoPago{}
 	nombres := map[string]string{}
 	for i := range cs {
 		cs[i].ContraparteID = cs[i].EmpleadoID
@@ -65,6 +66,7 @@ func (s *Contrataciones) completar(ctx context.Context, cs []models.Contratacion
 			if err := s.empleo.Get(ctx, "ofertas", o, &filas); err == nil && len(filas) > 0 {
 				mu.Lock()
 				titulos[id] = filas[0].Titulo
+				periodos[id] = PeriodoDe(filas[0].PeriodoPago)
 				mu.Unlock()
 			}
 			return nil
@@ -90,19 +92,20 @@ func (s *Contrataciones) completar(ctx context.Context, cs []models.Contratacion
 	_ = EnParalelo(tareas...)
 	for i := range cs {
 		cs[i].Titulo = titulos[cs[i].OfertaID]
+		cs[i].PeriodoPago = periodos[cs[i].OfertaID]
 		cs[i].Contraparte = nombres[cs[i].ContraparteID]
 	}
 }
 
 // validarServicio aplica las reglas comunes a toda contratacion: direccion
 // real, fecha desde hoy, hora HH:MM, entre 1 y 12 horas y una tarifa
-// razonable. La fecha vacia toma hoy, y la hora de fin es opcional.
-func validarServicio(direccion, fecha, hora, horaFin string, horas, tarifa float64, descripcion, nota string) error {
+// razonable para su periodo. La fecha vacia toma hoy, y la hora de fin es opcional.
+func validarServicio(direccion, fecha, hora, horaFin string, horas, tarifa float64, periodo models.PeriodoPago, descripcion, nota string) error {
 	errs := []error{
 		ValidarDireccion("direccion", direccion),
 		ValidarHora("horaInicio", hora),
 		ValidarRango("duracionHoras", "La duracion", horas, HorasMin, HorasMax),
-		ValidarTarifa("tarifa", tarifa),
+		ValidarPago("tarifa", tarifa, periodo),
 		ValidarTexto("descripcion", "La descripcion", descripcion, 0, 500),
 		ValidarTexto("nota", "La nota", nota, 0, 500),
 	}
@@ -276,10 +279,6 @@ func (s *Contrataciones) Crear(ctx context.Context, idEmpleador string, p Petici
 		return nil, models.Validacion("Identificador de postulacion invalido.").
 			ConCampo("postulacionId", "Invalido.")
 	}
-	if err := validarServicio(p.Direccion, p.FechaInicio, p.HoraInicio, p.HoraFin, p.DuracionHoras, p.Tarifa, p.Descripcion, p.Nota); err != nil {
-		return nil, err
-	}
-
 	var posts []filaPostulacion
 	o := &OpcionesUpstream{Query: map[string][]string{}}
 	o.Query.Set("query", QueryBeego(map[string]string{"Id": strconv.Itoa(idPost)}))
@@ -310,6 +309,10 @@ func (s *Contrataciones) Crear(ctx context.Context, idEmpleador string, p Petici
 	if ofertas[0].IdEmpleador != empleador {
 		return nil, models.Prohibido("Solo puedes contratar sobre tus propias ofertas.")
 	}
+	periodo := PeriodoDe(ofertas[0].PeriodoPago)
+	if err := validarServicio(p.Direccion, p.FechaInicio, p.HoraInicio, p.HoraFin, p.DuracionHoras, p.Tarifa, periodo, p.Descripcion, p.Nota); err != nil {
+		return nil, err
+	}
 
 	// Una postulacion se contrata una sola vez.
 	var previas []filaContratacion
@@ -332,7 +335,11 @@ func (s *Contrataciones) Crear(ctx context.Context, idEmpleador string, p Petici
 	if fecha == "" {
 		fecha = time.Now().UTC().Format("2006-01-02")
 	}
-	total := p.Tarifa * p.DuracionHoras
+	// Por hora el total es tarifa x horas; por quincena o mes, el pago del periodo.
+	total := p.Tarifa
+	if periodo == models.PagoHora {
+		total = p.Tarifa * p.DuracionHoras
+	}
 
 	cuerpo := map[string]any{
 		"IdEmpleador":        empleador,
@@ -376,6 +383,7 @@ func (s *Contrataciones) Crear(ctx context.Context, idEmpleador string, p Petici
 		res.EmpleadoID = strconv.Itoa(post.IdEmpleado)
 	}
 	res.TotalEstimado = total
+	res.PeriodoPago = periodo
 	return &res, nil
 }
 
@@ -649,7 +657,7 @@ func (s *Contrataciones) CrearDirecta(ctx context.Context, idEmpleador string, p
 		return nil, models.Validacion("No puedes contratarte a ti mismo.").
 			ConCampo("empleadoId", "Invalido.")
 	}
-	if err := validarServicio(p.Direccion, p.FechaInicio, p.HoraInicio, p.HoraFin, p.DuracionHoras, p.Tarifa, p.Descripcion, p.Nota); err != nil {
+	if err := validarServicio(p.Direccion, p.FechaInicio, p.HoraInicio, p.HoraFin, p.DuracionHoras, p.Tarifa, models.PagoHora, p.Descripcion, p.Nota); err != nil {
 		return nil, err
 	}
 	if err := ValidarTexto("titulo", "El titulo", p.Titulo, 0, 100); err != nil {
@@ -817,6 +825,7 @@ func (s *Contrataciones) ofertaDirigida(ctx context.Context, empleador, idModali
 		"Direccion":          strings.TrimSpace(p.Direccion),
 		"Ciudad":             ciudad,
 		"TarifaHora":         p.Tarifa,
+		"PeriodoPago":        models.PagoHora,
 		"TarifaJornada":      0,
 		"HorarioDescripcion": strings.TrimSpace(p.HoraInicio),
 		"IdModalidadTrabajo": idModalidad,
