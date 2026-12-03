@@ -22,3 +22,8 @@ Reglas:
 - Notificaciones: las mismas de toda contratación (MID#61).
 
 Pruebas: `services/roles_contratar_test.go`.
+
+## Front (SantiagoRicaurte06/Jobsy_Front)
+- `/agendar` y `/contratacion/:id` admiten `empleador` y `empleado`; el perfil de un empleado ofrece «Contratar» a otros empleados, nunca en su propio perfil.
+- La lista de contrataciones distingue el papel con `soyEmpleador` («Contrataste a» / «Te contrató»).
+- Pruebas: `pages/empleados/detalle-empleado/contratar-capacidad.spec.ts`.
