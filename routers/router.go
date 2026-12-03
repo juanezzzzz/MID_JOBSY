@@ -61,6 +61,7 @@ func init() {
 	beego.Router("/api/tienda/metodos-pago", &controllers.CatalogoController{}, "get:MetodosPago")
 
 	beego.Router("/archivos/*", &controllers.ArchivosController{}, "get:Servir")
+	beego.Router("/api/archivos/*", &controllers.ArchivosPrivadosController{}, "get:Servir")
 
 	// La notificacion la manda el proveedor de pago, que no trae sesion: la
 	// protege la firma, no el token.

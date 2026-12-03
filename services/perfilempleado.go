@@ -249,7 +249,7 @@ func (s *PerfilEmpleado) Documentos(ctx context.Context, idUsuario string) ([]mo
 		out = append(out, models.DocumentoUsuario{
 			ID:         strconv.Itoa(f.Id),
 			Tipo:       s.nombreTipoDocumento(ctx, f.IdTipo),
-			ArchivoURL: f.UrlArchivo,
+			ArchivoURL: URLServible(f.UrlArchivo),
 			Estado:     estado,
 			Notas:      f.Notas,
 			Fecha:      f.CreadoEn,

@@ -96,7 +96,7 @@ func (s *HojasVida) Mia(ctx context.Context, idUsuario string) (*models.HojaVida
 		Educacion:          educacion,
 		Habilidades:        habilidades,
 		Certificaciones:    certs,
-		ArchivoURL:         hv.UrlPdf,
+		ArchivoURL:         URLServible(hv.UrlPdf),
 	}, nil
 }
 
@@ -191,7 +191,7 @@ func validarHojaVida(h models.HojaVida) error {
 	}
 	for _, l := range []struct {
 		campo, texto string
-		n, max      int
+		n, max       int
 	}{
 		{"experiencias", "experiencias", len(h.Experiencias), 20}, {"educacion", "estudios", len(h.Educacion), 10},
 		{"habilidades", "habilidades", len(h.Habilidades), 30}, {"certificaciones", "certificaciones", len(h.Certificaciones), 20},
@@ -267,7 +267,7 @@ func desdeMes(valor, campo string) (string, error) {
 			return t.Format(time.RFC3339), nil
 		}
 	}
-	return "", models.Validacion("Fecha de experiencia no valida: " + valor).ConCampo(campo, "Usa el formato AAAA-MM.")
+	return "", models.Validacion("Fecha de experiencia no valida: "+valor).ConCampo(campo, "Usa el formato AAAA-MM.")
 }
 
 // perfilDe devuelve el id del perfil de empleado del usuario, o 0 si no tiene.
