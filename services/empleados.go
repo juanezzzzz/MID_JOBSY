@@ -78,6 +78,7 @@ type filaPerfil struct {
 	IdUsuarios        int     `json:"IdUsuarios"`
 	Bio               string  `json:"Bio"`
 	AniosExperiencia  int     `json:"AniosExperiencia"`
+	Modalidades       string  `json:"Modalidades"`
 	TarifaHora        float64 `json:"TarifaHora"`
 	RatingPromedio    float64 `json:"RatingPromedio"`
 	TotalResenas      int     `json:"TotalResenas"`
@@ -188,6 +189,8 @@ func (s *Empleados) ficha(ctx context.Context, id int) (*models.Empleado, error)
 		emp.TotalServicios = p.TotalTrabajos
 		emp.Verificado = p.Verificado
 		emp.Experiencia = textoExperiencia(p.AniosExperiencia)
+		emp.AniosExperiencia = p.AniosExperiencia
+		emp.Modalidades = listaModalidades(p.Modalidades)
 		emp.TarifaHora = p.TarifaHora
 
 		horario, _ := s.conHorario(ctx, map[string]string{"IdPerfilesEmpleado": strconv.Itoa(p.Id)})
@@ -333,6 +336,8 @@ func (s *Empleados) Listar(ctx context.Context, busqueda string, pagina, tamano 
 			e.TotalServicios = p.TotalTrabajos
 			e.Verificado = p.Verificado
 			e.Experiencia = textoExperiencia(p.AniosExperiencia)
+			e.AniosExperiencia = p.AniosExperiencia
+			e.Modalidades = listaModalidades(p.Modalidades)
 			e.TarifaHora = p.TarifaHora
 		}
 		items = append(items, e)
@@ -430,4 +435,15 @@ func textoExperiencia(anios int) string {
 	default:
 		return fmt.Sprintf("%d anos de experiencia", anios)
 	}
+}
+
+// listaModalidades separa la columna modalidades ("por_horas,fin_de_semana").
+func listaModalidades(s string) []string {
+	out := []string{}
+	for _, m := range strings.Split(s, ",") {
+		if m = strings.TrimSpace(m); m != "" {
+			out = append(out, m)
+		}
+	}
+	return out
 }

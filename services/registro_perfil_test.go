@@ -1,6 +1,15 @@
 package services
 
-import "testing"
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"api_MID/models"
+)
 
 func TestNormalizar(t *testing.T) {
 	casos := map[string]string{
@@ -15,22 +24,15 @@ func TestNormalizar(t *testing.T) {
 	}
 }
 
-func TestNivelExperiencia(t *testing.T) {
-	casos := []struct {
-		texto string
-		nivel string
-		anios int
-	}{
-		{"", "sin_experiencia", 0},
-		{"Ej: 6 anos de experiencia en hogares de Yopal", "experto", 6},
-		{"2 años cuidando niños", "intermedio", 2},
-		{"He trabajado en varias casas", "intermedio", 0},
-	}
-	for _, c := range casos {
-		nivel, anios := nivelExperiencia(c.texto)
-		if nivel != c.nivel || anios != c.anios {
-			t.Errorf("nivelExperiencia(%q) = (%q, %d), se esperaba (%q, %d)", c.texto, nivel, anios, c.nivel, c.anios)
+func TestNivelPorAnios(t *testing.T) {
+	for anios, nivel := range map[int]string{0: "sin_experiencia", 1: "intermedio", 4: "intermedio", 5: "experto", 30: "experto"} {
+		if got := nivelPorAnios(anios); got != nivel {
+			t.Errorf("nivelPorAnios(%d) = %q, se esperaba %q", anios, got, nivel)
 		}
+	}
+	malo := 61
+	if validarAnios(&malo) == nil || validarAnios(nil) != nil {
+		t.Error("los anos deben ir de 0 a 60 y ser opcionales")
 	}
 }
 
@@ -56,5 +58,25 @@ func TestEmpleoDesdeCambios(t *testing.T) {
 	if !hay || p.Experiencia != "3 anos" || p.Barrio != "Centro" || p.DistanciaKm != 7 ||
 		len(p.Modalidades) != 1 || p.Modalidades[0] != "por_horas" {
 		t.Errorf("empleoDesdeCambios = %+v, %v", p, hay)
+	}
+}
+
+func TestModalidadesGuardaTodas(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var data any = []any{}
+		if r.URL.Path == "/v1/modalidades_trabajo" {
+			data = []any{map[string]any{"Id": 1, "Nombre": "por_horas"}, map[string]any{"Id": 2, "Nombre": "tiempo_completo"}, map[string]any{"Id": 4, "Nombre": "fines_semana"}}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "status": 200, "data": data})
+	}))
+	defer srv.Close()
+	cli := NuevoClienteUpstream("catalogo", srv.URL, 5*time.Second)
+	s := NuevoPerfilRegistro(cli, cli, cli, NuevoCatalogo(cli, time.Minute))
+	lista, primera, err := s.modalidades(context.Background(), []models.Modalidad{"por_horas", "fin_de_semana", "por_horas"})
+	if err != nil || lista != "por_horas,fin_de_semana" || primera != 1 {
+		t.Fatalf("lista=%q primera=%d err=%v", lista, primera, err)
+	}
+	if _, _, err := s.modalidades(context.Background(), []models.Modalidad{"presencial"}); err == nil {
+		t.Fatal("una modalidad sin equivalente debe rechazarse, no descartarse")
 	}
 }

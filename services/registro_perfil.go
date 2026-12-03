@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -87,36 +86,54 @@ func ValidarFechaNacimiento(fecha string) (string, error) {
 	return t.Format(time.RFC3339), nil
 }
 
-var primerNumero = regexp.MustCompile(`\d+`)
-
-// nivelExperiencia deduce del texto libre del asistente ("6 anos en hogares
-// de Yopal") los años y el nivel del catalogo.
-func nivelExperiencia(texto string) (string, int) {
-	anios := 0
-	if m := primerNumero.FindString(texto); m != "" {
-		anios, _ = strconv.Atoi(m)
-	}
+// nivelPorAnios da el nivel del catalogo segun los anos de experiencia, que
+// ahora son un numero aparte: la descripcion libre ya no los altera.
+func nivelPorAnios(anios int) string {
 	switch {
 	case anios >= 5:
-		return "experto", anios
-	case anios >= 1 || strings.TrimSpace(texto) != "":
-		return "intermedio", anios
+		return "experto"
+	case anios >= 1:
+		return "intermedio"
 	default:
-		return "sin_experiencia", anios
+		return "sin_experiencia"
 	}
 }
 
-// idModalidad toma la primera modalidad elegida que tenga equivalente en la
-// base. "presencial" no existe alli (ver Catalogo.IDModalidad); si es la unica
-// elegida se guarda como tiempo_completo, que es lo que el front describe
-// ("Contrato estable en un hogar").
-func (s *PerfilRegistro) idModalidad(ctx context.Context, elegidas []models.Modalidad) (int, error) {
+// validarAnios exige un numero de anos de experiencia razonable.
+func validarAnios(a *int) error {
+	if a != nil && (*a < 0 || *a > 60) {
+		return invalido("aniosExperiencia", "Los anos de experiencia van de 0 a 60.")
+	}
+	return nil
+}
+
+// modalidades valida todas las modalidades elegidas y devuelve la lista para
+// la columna modalidades (sin repetidas, en el orden elegido) y el id de la
+// primera para id_modalidad_trabajo, que la base exige. Antes se guardaba solo
+// la primera y el resto se perdia.
+func (s *PerfilRegistro) modalidades(ctx context.Context, elegidas []models.Modalidad) (string, int, error) {
+	vistas := map[models.Modalidad]bool{}
+	var lista []string
+	primera := 0
 	for _, m := range elegidas {
-		if id, err := s.cat.IDModalidad(ctx, m); err == nil {
-			return id, nil
+		id, err := s.cat.IDModalidad(ctx, m)
+		if err != nil {
+			return "", 0, err
+		}
+		if vistas[m] {
+			continue
+		}
+		vistas[m] = true
+		lista = append(lista, string(m))
+		if primera == 0 {
+			primera = id
 		}
 	}
-	return s.cat.IDModalidad(ctx, models.ModalidadJornadaCompl)
+	if primera == 0 {
+		id, err := s.cat.IDModalidad(ctx, models.ModalidadJornadaCompl)
+		return "", id, err
+	}
+	return strings.Join(lista, ","), primera, nil
 }
 
 // Completar guarda los datos opcionales del registro. Cada parte es
@@ -166,12 +183,18 @@ func (s *PerfilRegistro) documento(ctx context.Context, idUsuario int, p models.
 }
 
 func (s *PerfilRegistro) perfilEmpleo(ctx context.Context, idUsuario int, p models.PeticionRegistro) error {
-	nivel, anios := nivelExperiencia(p.Experiencia)
-	idNivel, err := idPorNombre(ctx, s.catalogo, "niveles_experiencia", nivel)
+	if err := validarAnios(p.AniosExperiencia); err != nil {
+		return err
+	}
+	anios := 0
+	if p.AniosExperiencia != nil {
+		anios = *p.AniosExperiencia
+	}
+	idNivel, err := idPorNombre(ctx, s.catalogo, "niveles_experiencia", nivelPorAnios(anios))
 	if err != nil {
 		return err
 	}
-	idModalidad, err := s.idModalidad(ctx, p.Modalidades)
+	lista, idModalidad, err := s.modalidades(ctx, p.Modalidades)
 	if err != nil {
 		return err
 	}
@@ -186,6 +209,7 @@ func (s *PerfilRegistro) perfilEmpleo(ctx context.Context, idUsuario int, p mode
 		"AniosExperiencia":   anios,
 		"TarifaNegociable":   true,
 		"IdModalidadTrabajo": idModalidad,
+		"Modalidades":        lista,
 		"IdTurnoPreferido":   idTurno,
 		"HvVisible":          true,
 		"AparecerBusquedas":  true,
@@ -365,22 +389,27 @@ func (s *PerfilRegistro) ActualizarEmpleo(ctx context.Context, idUsuario int, ro
 		return s.perfilEmpleo(ctx, idUsuario, p)
 	}
 	cambios := map[string]any{}
+	if err := validarAnios(p.AniosExperiencia); err != nil {
+		return err
+	}
 	if strings.TrimSpace(p.Experiencia) != "" {
-		nivel, anios := nivelExperiencia(p.Experiencia)
-		idNivel, err := idPorNombre(ctx, s.catalogo, "niveles_experiencia", nivel)
+		cambios["Bio"] = strings.TrimSpace(p.Experiencia)
+	}
+	if p.AniosExperiencia != nil {
+		idNivel, err := idPorNombre(ctx, s.catalogo, "niveles_experiencia", nivelPorAnios(*p.AniosExperiencia))
 		if err != nil {
 			return err
 		}
 		cambios["IdNivelExperiencia"] = idNivel
-		cambios["AniosExperiencia"] = anios
-		cambios["Bio"] = strings.TrimSpace(p.Experiencia)
+		cambios["AniosExperiencia"] = *p.AniosExperiencia
 	}
 	if len(p.Modalidades) > 0 {
-		idModalidad, err := s.idModalidad(ctx, p.Modalidades)
+		lista, idModalidad, err := s.modalidades(ctx, p.Modalidades)
 		if err != nil {
 			return err
 		}
 		cambios["IdModalidadTrabajo"] = idModalidad
+		cambios["Modalidades"] = lista
 	}
 	if p.DistanciaKm > 0 {
 		cambios["DistanciaMaxKm"] = int(p.DistanciaKm)
@@ -407,6 +436,10 @@ func empleoDesdeCambios(cambios map[string]any) (models.PeticionRegistro, bool) 
 	}
 	if v, ok := cambios["distanciaKm"].(float64); ok {
 		p.DistanciaKm, hay = v, true
+	}
+	if v, ok := cambios["aniosExperiencia"].(float64); ok {
+		a := int(v)
+		p.AniosExperiencia, hay = &a, true
 	}
 	if lista, ok := cambios["modalidades"].([]any); ok {
 		hay = true

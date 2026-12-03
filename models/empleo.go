@@ -127,6 +127,10 @@ type Empleado struct {
 	// necesita para proponer un precio; antes partia de una cifra fija
 	// escrita en el codigo.
 	TarifaHora float64 `json:"tarifaHora,omitempty"`
+
+	// Modalidades en que trabaja (todas las elegidas) y anos de experiencia.
+	Modalidades      []string `json:"modalidades"`
+	AniosExperiencia int      `json:"aniosExperiencia"`
 }
 
 type Resena struct {
