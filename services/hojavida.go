@@ -91,7 +91,7 @@ func (s *HojasVida) Mia(ctx context.Context, idUsuario string) (*models.HojaVida
 	return &models.HojaVida{
 		ID:                 strconv.Itoa(hv.Id),
 		UsuarioID:          strconv.Itoa(hv.IdUsuarios),
-		ResumenProfesional: hv.Resumen,
+		ResumenProfesional: &hv.Resumen,
 		Experiencias:       exps,
 		Educacion:          educacion,
 		Habilidades:        habilidades,
@@ -184,8 +184,10 @@ func (s *HojasVida) experienciasDe(ctx context.Context, idHV int) ([]models.Expe
 // validarHojaVida revisa cada seccion: textos con longitud razonable, fechas
 // de experiencia en el pasado y en orden, y anos de estudio reales.
 func validarHojaVida(h models.HojaVida) error {
-	if err := ValidarTexto("resumenProfesional", "El resumen", h.ResumenProfesional, 0, 2000); err != nil {
-		return err
+	if h.ResumenProfesional != nil {
+		if err := ValidarTexto("resumenProfesional", "El resumen", *h.ResumenProfesional, 0, 2000); err != nil {
+			return err
+		}
 	}
 	if len(h.Experiencias) > 20 || len(h.Educacion) > 10 || len(h.Habilidades) > 30 || len(h.Certificaciones) > 20 {
 		return models.Validacion("Demasiados elementos: hasta 20 experiencias, 10 estudios, 30 habilidades y 20 certificaciones.")
@@ -280,21 +282,39 @@ func (s *HojasVida) certificacionesDe(ctx context.Context, idPerfil int) ([]fila
 	return filas, s.empleo.Get(ctx, "certificaciones", o, &filas)
 }
 
-// guardarExperiencias reemplaza las experiencias de la hoja por las recibidas.
+// guardarExperiencias sincroniza por diferencia, sin perder datos ante un
+// fallo: primero crea las nuevas, y solo si todas se crearon borra las que el
+// usuario retiro. Las que no cambian no se tocan (guardar sin cambios no
+// escribe). Si una creacion falla, deshace las creadas en este intento y la
+// hoja queda como estaba. El backend no tiene transacciones.
 func (s *HojasVida) guardarExperiencias(ctx context.Context, idHV int, exps []models.Experiencia) error {
-	nuevas := make([]map[string]any, 0, len(exps))
-	idTipo, err := s.cat.IDTipo(ctx, "experiencia_hv", "hogar_residencial")
-	if err != nil {
+	var actuales []filaExperiencia
+	o := &OpcionesUpstream{Query: map[string][]string{}}
+	o.Query.Set("query", QueryBeego(map[string]string{"IdHojasVida": strconv.Itoa(idHV)}))
+	o.Query.Set("limit", "100")
+	if err := s.empleo.Get(ctx, "hv_experiencias", o, &actuales); err != nil {
 		return err
 	}
+	// Ids de las filas actuales por contenido; se consumen al emparejar.
+	porClave := map[string][]int{}
+	for _, a := range actuales {
+		k := claveExperiencia(a.Cargo, a.Empresa, a.FechaInicio, a.FechaFin, a.Descripcion)
+		porClave[k] = append(porClave[k], a.Id)
+	}
+
+	var nuevas []map[string]any
 	for i, e := range exps {
+		k := claveExperiencia(e.Cargo, e.Empresa, e.Desde, e.Hasta, e.Descripcion)
+		if ids := porClave[k]; len(ids) > 0 {
+			porClave[k] = ids[1:] // sigue igual: se conserva
+			continue
+		}
 		desde, err := desdeMes(e.Desde, "experiencias["+strconv.Itoa(i)+"].desde")
 		if err != nil {
 			return err
 		}
 		fila := map[string]any{
 			"IdHojasVida": map[string]any{"Id": idHV},
-			"IdTipo":      idTipo,
 			"Cargo":       strings.TrimSpace(e.Cargo),
 			"Empresa":     strings.TrimSpace(e.Empresa),
 			"Descripcion": strings.TrimSpace(e.Descripcion),
@@ -311,25 +331,40 @@ func (s *HojasVida) guardarExperiencias(ctx context.Context, idHV int, exps []mo
 		nuevas = append(nuevas, fila)
 	}
 
-	var actuales []refAnidada
-	o := &OpcionesUpstream{Query: map[string][]string{}}
-	o.Query.Set("query", QueryBeego(map[string]string{"IdHojasVida": strconv.Itoa(idHV)}))
-	o.Query.Set("limit", "100")
-	if err := s.empleo.Get(ctx, "hv_experiencias", o, &actuales); err != nil {
-		return err
-	}
-	for _, a := range actuales {
-		if err := s.empleo.Delete(ctx, "hv_experiencias/"+strconv.Itoa(a.Id)); err != nil {
+	if len(nuevas) > 0 {
+		idTipo, err := s.cat.IDTipo(ctx, "experiencia_hv", "hogar_residencial")
+		if err != nil {
 			return err
 		}
-	}
-	for _, f := range nuevas {
-		var creada map[string]any
-		if err := s.empleo.Post(ctx, "hv_experiencias", f, &creada); err != nil {
-			return err
+		var creadas []int
+		for _, f := range nuevas {
+			f["IdTipo"] = idTipo
+			var creada refAnidada
+			if err := s.empleo.Post(ctx, "hv_experiencias", f, &creada); err != nil {
+				for _, id := range creadas {
+					_ = s.empleo.Delete(ctx, "hv_experiencias/"+strconv.Itoa(id))
+				}
+				return err
+			}
+			creadas = append(creadas, creada.Id)
 		}
 	}
-	return nil
+
+	// Al final, las retiradas. Si alguna no se borra, sobra una: no se pierde nada.
+	var errs []error
+	for _, ids := range porClave {
+		for _, id := range ids {
+			errs = append(errs, s.empleo.Delete(ctx, "hv_experiencias/"+strconv.Itoa(id)))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// claveExperiencia identifica una experiencia por su contenido; las fechas
+// se comparan por mes, como las maneja el formulario.
+func claveExperiencia(cargo, empresa, desde, hasta, descripcion string) string {
+	return strings.Join([]string{normalizar(strings.TrimSpace(cargo)), normalizar(strings.TrimSpace(empresa)),
+		aMes(strings.TrimSpace(desde)), aMes(strings.TrimSpace(hasta)), strings.TrimSpace(descripcion)}, "|")
 }
 
 // guardarCertificaciones sincroniza por nombre: conserva las que siguen (con
@@ -403,9 +438,9 @@ func (s *HojasVida) Actualizar(ctx context.Context, idUsuario string, cambios mo
 		return nil, err
 	}
 
-	resumen := strings.TrimSpace(cambios.ResumenProfesional)
-	if resumen == "" {
-		resumen = hv.Resumen
+	resumen := hv.Resumen
+	if cambios.ResumenProfesional != nil {
+		resumen = strings.TrimSpace(*cambios.ResumenProfesional)
 	}
 	archivo := strings.TrimSpace(cambios.ArchivoURL)
 	if archivo == "" {
@@ -442,8 +477,19 @@ func (s *HojasVida) Actualizar(ctx context.Context, idUsuario string, cambios mo
 	}
 	fijar["ProgresoPct"] = progresoDe(resumen, archivo, final)
 
-	if err := s.empleo.Fijar(ctx, "hojas_vida/"+strconv.Itoa(hv.Id), fijar); err != nil {
-		return nil, err
+	// Sin cambios no se escribe la hoja.
+	actual := map[string]any{"Resumen": hv.Resumen, "UrlPdf": hv.UrlPdf, "Educacion": hv.Educacion,
+		"Habilidades": hv.Habilidades, "ProgresoPct": hv.ProgresoPct}
+	cambia := false
+	for k, v := range fijar {
+		if actual[k] != v {
+			cambia = true
+		}
+	}
+	if cambia {
+		if err := s.empleo.Fijar(ctx, "hojas_vida/"+strconv.Itoa(hv.Id), fijar); err != nil {
+			return nil, err
+		}
 	}
 
 	return s.Mia(ctx, idUsuario)
