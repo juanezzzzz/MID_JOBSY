@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strconv"
 
 	"api_MID/models"
 )
@@ -149,8 +150,8 @@ func (b *Baja) Ejecutar(ctx context.Context, idUsuario, password string) error {
 		falla("retirar postulacion "+id, b.Postulaciones.Retirar(ctx, idUsuario, id))
 	}
 	if r.suscripcion != "" {
-		usuario, _ := IDNumerico(idUsuario)
-		falla("cancelar suscripcion", b.Suscripciones.cerrar(ctx, r.suscripcion, usuario))
+		id, _ := strconv.Atoi(r.suscripcion)
+		falla("cancelar suscripcion", b.Suscripciones.terminar(ctx, id, "cancelada"))
 	}
 	_, err = b.Carrito.Vaciar(ctx, idUsuario)
 	falla("vaciar carrito", err)

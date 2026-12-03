@@ -156,8 +156,8 @@ Inventario contrastado con `routers/router.go` en `develop` (93 rutas, 2026-12-0
 
 - Pagos con tarjeta y PSE contra la pasarela de pruebas del propio MID (`/api/tienda/pagos/:id/demo`,
   `/api/tienda/pagos/notificacion`) y recarga de saldo por PSE de pruebas.
-- Alta y cambio de planes de suscripción sin cobro real (renovación y cambios aún
-  inconsistentes: juanezzzzz/MID_JOBSY#33).
+- Alta y cambio de planes de suscripción con cobro ficticio aprobado, renovación mensual
+  demo y vencimiento al leer (`docs/suscripciones-demo.md`).
 
 ### Integraciones pendientes
 

@@ -16,4 +16,7 @@ type Suscripcion struct {
 	Activa          bool   `json:"activa"`
 	FechaInicio     string `json:"fechaInicio"`
 	FechaRenovacion string `json:"fechaRenovacion"`
+	AutoRenovar     bool   `json:"autoRenovar"`
+	// Demo: el cobro es ficticio y siempre se aprueba (MID#33, Front#75).
+	Demo bool `json:"demo"`
 }
