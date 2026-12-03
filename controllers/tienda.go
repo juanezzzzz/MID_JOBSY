@@ -405,23 +405,6 @@ func (c *TiendaController) PuedoResenar() {
 	c.Responder(http.StatusOK, res)
 }
 
-// SuscribirBoletin agrega un correo al boletin del blog. Publica.
-// POST /api/usuarios/boletin con {"correo"}.
-func (c *CatalogoController) SuscribirBoletin() {
-	var p struct {
-		Correo string `json:"correo"`
-	}
-	if err := c.LeerJSON(&p); err != nil {
-		c.Fallo(err)
-		return
-	}
-	if err := svc.Boletin.Suscribir(c.Contexto(), p.Correo); err != nil {
-		c.Fallo(err)
-		return
-	}
-	c.SinContenido()
-}
-
 // CancelarPedido: el comprador anula un pedido que aun no salio (MID#55).
 // POST /api/tienda/pedidos/:id/cancelar con {"motivo"}.
 func (c *TiendaController) CancelarPedido() {

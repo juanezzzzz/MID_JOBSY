@@ -161,7 +161,6 @@ Inventario contrastado con `routers/router.go` en `develop` (93 rutas, 2026-12-0
 
 ### Integraciones pendientes
 
-- Envío y baja del boletín (hoy solo se guardan suscriptores): juanezzzzz/MID_JOBSY#34.
 - Descargas protegidas de documentos y visibilidad del CV: juanezzzzz/MID_JOBSY#36; revisión
   administrativa de documentos: juanezzzzz/MID_JOBSY#37.
 - Preferencias de notificación respetadas en todos los eventos: juanezzzzz/MID_JOBSY#61.

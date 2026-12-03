@@ -59,7 +59,6 @@ func init() {
 	beego.Router("/api/catalogo/categorias", &controllers.CatalogoController{}, "get:Categorias")
 	beego.Router("/api/suscripciones/planes", &controllers.CatalogoController{}, "get:Planes")
 	beego.Router("/api/tienda/metodos-pago", &controllers.CatalogoController{}, "get:MetodosPago")
-	beego.Router("/api/usuarios/boletin", &controllers.CatalogoController{}, "post:SuscribirBoletin")
 
 	beego.Router("/archivos/*", &controllers.ArchivosController{}, "get:Servir")
 

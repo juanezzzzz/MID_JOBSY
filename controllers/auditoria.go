@@ -81,7 +81,7 @@ func detalleJSON(v any) string {
 }
 
 // LegalController registra la aceptacion de documentos legales con sesion
-// abierta (checkout, perfil de empleado, boletin, nueva version de terminos).
+// abierta (checkout, perfil de empleado, nueva version de terminos).
 type LegalController struct {
 	SesionController
 }

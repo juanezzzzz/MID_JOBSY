@@ -50,7 +50,6 @@ type Servicios struct {
 	Configuraciones  *services.Configuraciones
 	Guardados        *services.Guardados
 	ResenasProductos *services.ResenasProductos
-	Boletin          *services.Boletin
 	Almacen          services.Almacen
 	Carrito          *services.Carrito
 	MetodosGuardados *services.MetodosGuardados

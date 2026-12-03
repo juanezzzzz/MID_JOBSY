@@ -161,7 +161,6 @@ func configurar() error {
 		Configuraciones:  services.NuevoConfiguraciones(usuarios),
 		Guardados:        services.NuevoGuardados(usuarios, svcEmpleados),
 		ResenasProductos: services.NuevoResenasProductos(tienda, svcTienda, svcCuentas),
-		Boletin:          services.NuevoBoletin(usuarios),
 		Almacen:          almacenArchivos,
 		Carrito:          services.NuevoCarrito(tienda, catSvc),
 		MetodosGuardados: services.NuevoMetodosGuardados(tienda, catSvc),

@@ -2,17 +2,17 @@ package services
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
-	"sync"
-	"sync/atomic"
-	"context"
-	"log/slog"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"api_MID/models"
@@ -76,7 +76,6 @@ var DocumentosLegales = map[string]bool{
 	"condiciones_compra":      true, // tienda, planes y saldo
 	"autorizacion_perfil":     true, // empleado: verificar documento y mostrar hoja de vida
 	"referencias_consentidas": true, // empleado: sus referencias aceptaron ser contactadas
-	"boletin":                 true,
 	"uso_imagen":              true,
 }
 
