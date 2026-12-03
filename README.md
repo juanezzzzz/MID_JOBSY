@@ -148,7 +148,7 @@ Inventario contrastado con `routers/router.go` en `develop` (93 rutas, 2026-12-0
 | Tienda | Catálogo, carrito, cupones, pedidos con idempotencia, cancelación y devolución, reseñas solo con compra, saldo y métodos guardados | `/api/tienda/*` |
 | Suscripciones | Planes, suscripción actual y alta | `/api/suscripciones/*` |
 | Soporte | Reportes con hilo de mensajes; el admin responde, cambia el estado o retira | `/api/soporte/*` |
-| Admin | Estadísticas, ventas, analíticas, productos y stock, categorías (nombre único, mover productos al borrar), pedidos (estado, reembolso, devoluciones), auditoría | `/api/tienda/admin/*`, `/api/admin/auditoria` |
+| Admin | Revisión de documentos de verificación (cola, aprobar, rechazar con motivo), estadísticas, ventas, analíticas, productos y stock, categorías (nombre único, mover productos al borrar), pedidos (estado, reembolso, devoluciones), auditoría | `/api/tienda/admin/*`, `/api/admin/{auditoria,documentos}` |
 | Legal y auditoría | Aceptaciones legales escritas en línea; bitácora de peticiones con respaldo y reinyección | `/api/legal/aceptaciones` |
 | Archivos | Subidas validadas por contenido, nombre generado y límite por carpeta; sin huérfanos al reemplazar. Documentos y CV solo con sesión, al titular o a un admin | `/archivos/*`, `/api/archivos/*` |
 
@@ -161,7 +161,6 @@ Inventario contrastado con `routers/router.go` en `develop` (93 rutas, 2026-12-0
 
 ### Integraciones pendientes
 
-- Revisión administrativa de documentos: juanezzzzz/MID_JOBSY#37.
 - Preferencias de notificación respetadas en todos los eventos: juanezzzzz/MID_JOBSY#61.
 - Estados de reportes con responsable e historial: juanezzzzz/MID_JOBSY#64.
 - Verificación en dos pasos real: SantiagoRicaurte06/Jobsy_Front#110.

@@ -1,7 +1,10 @@
 package controllers
 
 import (
+	"log/slog"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"api_MID/services"
@@ -320,4 +323,57 @@ func (c *AdminSoporteController) Retirar() {
 		return
 	}
 	c.SinContenido()
+}
+
+// AdminDocumentosController revisa los documentos de verificacion (MID#37).
+type AdminDocumentosController struct {
+	AdminController
+}
+
+// Listar devuelve la cola de documentos en ?estado (por defecto pendiente),
+// con el nombre y correo del titular. GET /api/admin/documentos.
+func (c *AdminDocumentosController) Listar() {
+	items, err := svc.PerfilEmpleado.DocumentosPorEstado(c.Contexto(), c.GetString("estado"))
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	for i := range items {
+		if u, err := svc.Cuentas.Perfil(c.Contexto(), items[i].UsuarioID); err == nil {
+			items[i].Nombre, items[i].Email = strings.TrimSpace(u.Nombre+" "+u.Apellido), u.Email
+		}
+	}
+	c.Responder(http.StatusOK, items)
+}
+
+// Revisar aprueba o rechaza un documento pendiente y avisa al titular.
+// PUT /api/admin/documentos/:id con {"estado":"verificado"|"rechazado","motivo"}.
+func (c *AdminDocumentosController) Revisar() {
+	var p struct {
+		Estado string `json:"estado"`
+		Motivo string `json:"motivo"`
+	}
+	if err := c.LeerJSON(&p); err != nil {
+		c.Fallo(err)
+		return
+	}
+	d, err := svc.PerfilEmpleado.RevisarDocumento(c.Contexto(), c.Ctx.Input.Param(":id"), p.Estado, p.Motivo)
+	if err != nil {
+		c.Fallo(err)
+		return
+	}
+	// La decision queda en la bitacora con quien la tomo (el admin del token).
+	c.Ctx.Input.SetData(datoAuditDetalle, detalleJSON(map[string]string{
+		"documento": d.ID, "titular": d.UsuarioID, "decision": p.Estado, "motivo": d.Notas}))
+
+	titulo, cuerpo := "Documento verificado", "Revisamos tu documento ("+d.Tipo+") y quedo verificado."
+	if p.Estado == "rechazado" {
+		titulo, cuerpo = "Documento rechazado", "Revisamos tu documento ("+d.Tipo+") y no lo pudimos aprobar: "+d.Notas+" Puedes subir uno nuevo desde tu perfil."
+	}
+	if titular, err := strconv.Atoi(d.UsuarioID); err == nil {
+		if err := svc.Notificaciones.Crear(c.Contexto(), titular, "sistema", titulo, cuerpo, "/app/perfil"); err != nil {
+			slog.Warn("no se pudo avisar la revision del documento", "documento", d.ID, "error", err)
+		}
+	}
+	c.Responder(http.StatusOK, d)
 }

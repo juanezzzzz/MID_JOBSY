@@ -90,3 +90,11 @@ type DocumentoUsuario struct {
 	Notas      string `json:"notas,omitempty"`
 	Fecha      string `json:"fecha,omitempty"`
 }
+
+// DocumentoRevision es un documento en la cola del administrador (MID#37).
+type DocumentoRevision struct {
+	DocumentoUsuario
+	UsuarioID string `json:"usuarioId"`
+	Nombre    string `json:"nombre,omitempty"`
+	Email     string `json:"email,omitempty"`
+}

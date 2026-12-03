@@ -143,6 +143,8 @@ func init() {
 	beego.Router("/api/tienda/admin/categorias/:id", &controllers.AdminTiendaController{}, "put:RenombrarCategoria;delete:BorrarCategoria")
 
 	beego.Router("/api/admin/auditoria", &controllers.AdminAuditoriaController{}, "get:Listar")
+	beego.Router("/api/admin/documentos", &controllers.AdminDocumentosController{}, "get:Listar")
+	beego.Router("/api/admin/documentos/:id", &controllers.AdminDocumentosController{}, "put:Revisar")
 	beego.Router("/api/soporte/admin/reportes", &controllers.AdminSoporteController{}, "get:Reportes")
 	beego.Router("/api/soporte/admin/reportes/:id", &controllers.AdminSoporteController{}, "delete:Retirar")
 	beego.Router("/api/soporte/admin/reportes/:id/mensajes", &controllers.AdminSoporteController{}, "get:Mensajes;post:ResponderComoSoporte")

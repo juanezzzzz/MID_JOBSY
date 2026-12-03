@@ -2,8 +2,10 @@ package services
 
 import (
 	"context"
+	"log/slog"
 	"strconv"
 	"strings"
+	"time"
 
 	"api_MID/models"
 )
@@ -312,12 +314,132 @@ func (s *PerfilEmpleado) SubirDocumento(ctx context.Context, idUsuario, tipo, ur
 		return nil, err
 	}
 
+	// Segunda carga del mismo tipo: reemplaza a la pendiente o rechazada, para
+	// que la cola no tenga dos del mismo tipo. Una ya verificada se conserva
+	// (la cuenta sigue verificada mientras se revisa la nueva).
+	s.retirarAnteriores(ctx, id, idTipo, creado.Id)
+
 	return &models.DocumentoUsuario{
 		ID:         strconv.Itoa(creado.Id),
 		Tipo:       tipo,
 		ArchivoURL: url,
 		Estado:     "pendiente",
 	}, nil
+}
+
+// retirarAnteriores desactiva los documentos pendientes o rechazados del mismo
+// tipo que el recien subido. Un fallo solo deja el viejo en la cola.
+func (s *PerfilEmpleado) retirarAnteriores(ctx context.Context, idUsuario, idTipo, nuevo int) {
+	var filas []filaDocumento
+	o := &OpcionesUpstream{Query: map[string][]string{}}
+	o.Query.Set("query", QueryBeego(map[string]string{
+		"IdUsuarios": strconv.Itoa(idUsuario), "IdTipo": strconv.Itoa(idTipo), "Activo": "true"}))
+	o.Query.Set("limit", "50")
+	if err := s.empleo.Get(ctx, "documentos_usuario", o, &filas); err != nil {
+		slog.Warn("no se pudieron leer los documentos anteriores", "usuario", idUsuario, "error", err)
+		return
+	}
+	for _, f := range filas {
+		if f.Id == nuevo {
+			continue
+		}
+		if e, _ := s.catalogo.EstadoDesdeID(ctx, f.IdEstado); e == "verificado" {
+			continue
+		}
+		if err := s.empleo.Fijar(ctx, "documentos_usuario/"+strconv.Itoa(f.Id), map[string]any{"Activo": false}); err != nil {
+			slog.Warn("no se pudo retirar el documento anterior", "documento", f.Id, "error", err)
+		}
+	}
+}
+
+// ---- Revision administrativa (MID#37) ----
+
+var estadosDocumento = map[string]bool{"pendiente": true, "verificado": true, "rechazado": true}
+
+// DocumentosPorEstado es la cola del administrador: documentos activos en el
+// estado pedido (por defecto pendiente), del mas antiguo al mas reciente.
+func (s *PerfilEmpleado) DocumentosPorEstado(ctx context.Context, estado string) ([]models.DocumentoRevision, error) {
+	if estado == "" {
+		estado = "pendiente"
+	}
+	if !estadosDocumento[estado] {
+		return nil, models.Validacion("Estado de documento invalido.").ConCampo("estado", "pendiente, verificado o rechazado.")
+	}
+	idEstado, err := s.catalogo.IDEstado(ctx, "documento", estado)
+	if err != nil {
+		return nil, err
+	}
+	var filas []filaDocumento
+	o := &OpcionesUpstream{Query: map[string][]string{}}
+	o.Query.Set("query", QueryBeego(map[string]string{"IdEstado": strconv.Itoa(idEstado), "Activo": "true"}))
+	o.Query.Set("limit", "100")
+	o.Query.Set("sortby", "Id")
+	o.Query.Set("order", "asc")
+	if err := s.empleo.Get(ctx, "documentos_usuario", o, &filas); err != nil {
+		return nil, err
+	}
+	out := make([]models.DocumentoRevision, 0, len(filas))
+	for _, f := range filas {
+		out = append(out, s.revision(ctx, f, estado))
+	}
+	return out, nil
+}
+
+func (s *PerfilEmpleado) revision(ctx context.Context, f filaDocumento, estado string) models.DocumentoRevision {
+	return models.DocumentoRevision{
+		DocumentoUsuario: models.DocumentoUsuario{
+			ID: strconv.Itoa(f.Id), Tipo: s.nombreTipoDocumento(ctx, f.IdTipo), ArchivoURL: URLServible(f.UrlArchivo),
+			Estado: estado, Notas: f.Notas, Fecha: f.CreadoEn,
+		},
+		UsuarioID: strconv.Itoa(f.IdUsuarios),
+	}
+}
+
+// RevisarDocumento aprueba (verificado) o rechaza un documento pendiente. El
+// rechazo exige motivo, que el titular ve en sus documentos. Solo se decide
+// sobre pendientes: un documento ya revisado da 409.
+func (s *PerfilEmpleado) RevisarDocumento(ctx context.Context, idDocumento, decision, motivo string) (*models.DocumentoRevision, error) {
+	id, err := IDNumerico(idDocumento)
+	if err != nil {
+		return nil, err
+	}
+	motivo = strings.TrimSpace(motivo)
+	switch decision {
+	case "verificado":
+		if err := ValidarTexto("motivo", "El comentario", motivo, 0, 500); err != nil {
+			return nil, err
+		}
+	case "rechazado":
+		if err := ValidarTexto("motivo", "El motivo del rechazo", motivo, 5, 500); err != nil {
+			return nil, err
+		}
+	default:
+		return nil, models.Validacion("Decision invalida.").ConCampo("estado", "verificado o rechazado.")
+	}
+	var f filaDocumento
+	if err := s.empleo.Get(ctx, "documentos_usuario/"+strconv.Itoa(id), nil, &f); err != nil {
+		return nil, err
+	}
+	if f.Id == 0 || !f.Activo {
+		return nil, models.NoEncontrado("ese documento")
+	}
+	if actual, _ := s.catalogo.EstadoDesdeID(ctx, f.IdEstado); actual != "pendiente" {
+		return nil, models.Conflicto("Ese documento ya fue revisado (" + actual + ").")
+	}
+	idEstado, err := s.catalogo.IDEstado(ctx, "documento", decision)
+	if err != nil {
+		return nil, err
+	}
+	cambios := map[string]any{"IdEstado": idEstado, "Notas": motivo}
+	if decision == "verificado" {
+		cambios["VerificadoEn"] = time.Now().Format(time.RFC3339)
+	}
+	if err := s.empleo.Fijar(ctx, "documentos_usuario/"+strconv.Itoa(id), cambios); err != nil {
+		return nil, err
+	}
+	f.Notas = motivo
+	r := s.revision(ctx, f, decision)
+	return &r, nil
 }
 
 // turnoDe ubica una franja en el turno del catalogo por su hora de inicio:
