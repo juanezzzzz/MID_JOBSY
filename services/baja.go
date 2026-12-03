@@ -16,7 +16,8 @@ import (
 // Reglas (decision registrada en MID#62):
 //   - Se bloquea (409) con contrataciones activas o pedidos sin cerrar: hay
 //     otra persona o un envio esperando.
-//   - Al confirmar: se cierran sus ofertas, se retiran sus postulaciones
+//   - Al confirmar: se cierran sus ofertas (rechazando, con aviso, las
+//     postulaciones que tenian pendientes), se retiran sus postulaciones
 //     pendientes, se cancela la renovacion de su plan, se vacia el carrito y,
 //     si tiene saldo, se abre un caso de soporte para devolverlo.
 //   - Se conservan pedidos, pagos, contrataciones, resenas y auditoria
@@ -130,6 +131,17 @@ func (b *Baja) Ejecutar(ctx context.Context, idUsuario, password string) error {
 		}
 	}
 	for _, id := range r.ofertas {
+		// Primero se cierran las postulaciones de otros (se les avisa) y luego la oferta.
+		if recibidas, err := b.Empleador.Recibidas(ctx, idUsuario, id); err == nil {
+			for _, p := range recibidas {
+				if p.Estado == models.PostPendiente || p.Estado == models.PostEnRevision {
+					_, err := b.Empleador.CambiarEstadoPostulacion(ctx, idUsuario, p.ID, string(models.PostRechazada))
+					falla("cerrar postulacion recibida "+p.ID, err)
+				}
+			}
+		} else {
+			falla("leer postulaciones de la oferta "+id, err)
+		}
 		_, err := b.Empleador.CambiarEstadoOferta(ctx, idUsuario, id, "cerrada")
 		falla("cerrar oferta "+id, err)
 	}

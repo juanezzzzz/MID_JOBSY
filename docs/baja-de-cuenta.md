@@ -7,7 +7,7 @@
 
 ## Al confirmar (`POST /api/usuarios/baja` con la contraseña)
 1. Se desactivan la credencial y el usuario y se revocan sus sesiones (MID#47).
-2. Sus ofertas pasan a `cerrada` (salen del buscador).
+2. Sus ofertas pasan a `cerrada` (salen del buscador) y las postulaciones pendientes de otras personas a ellas se rechazan con aviso.
 3. Sus postulaciones pendientes o en revisión pasan a `cancelado`.
 4. Se cancela la renovación de su plan.
 5. Se vacía su carrito.
